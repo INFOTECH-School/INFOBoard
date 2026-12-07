@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from django.contrib import messages
@@ -164,24 +165,43 @@ class MyBoardView(View):
 def shared_board(request):
     accessible_boards = ExcalidrawRoom.objects.filter(
         Q(boards__users=request.user), archived_at__isnull=True
-    ).distinct().prefetch_related('boards').order_by('last_update')
-    '''
-    formatted_borads = [
-        {
-            'table': board,
-            'can_user_draw': BoardGroups.objects.filter(boards=board, users=request.user, users_that_can_draw=request.user).exists()
-        }
-        for board in accessible_boards
-    ]
-    '''
+    )
+
+    # Opcjonalny filtr ?group=<uuid> - pokazuje tylko tablice z wybranej grupy
+    selected_group = None
+    group_param = request.GET.get('group')
+    if group_param:
+        try:
+            group_id = uuid.UUID(group_param)
+        except ValueError:
+            messages.add_message(request, 35, _("Nieprawidłowy identyfikator grupy."), 'danger')
+            return redirect('shared_board_groups')
+
+        selected_group = BoardGroups.objects.filter(
+            group_id=group_id, users=request.user, archived_at__isnull=True).first()
+        if selected_group is None:
+            messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+            return redirect('shared_board_groups')
+
+        accessible_boards = accessible_boards.filter(boards=selected_group)
+
+    accessible_boards = accessible_boards.distinct().select_related(
+        'room_created_by').prefetch_related('boards').order_by('last_update')
+
+    # jedno zapytanie zamiast sprawdzania uprawnień osobno dla każdej tablicy
+    drawable_ids = set(
+        request.user.drawing_users_in_table.values_list('room_name', flat=True))
     formatted_borads = [
         {
             'board': board,
-            'can_user_draw': request.user in board.users_that_can_draw.all()
+            'can_user_draw': board.room_name in drawable_ids
         }
         for board in accessible_boards
     ]
-    return render(request, 'shered_whiteboards.html', {'tables': formatted_borads})
+    return render(request, 'shered_whiteboards.html', {
+        'tables': formatted_borads,
+        'selected_group': selected_group,
+    })
 
 
 @method_decorator(is_creator_or_in_staff, name='dispatch')

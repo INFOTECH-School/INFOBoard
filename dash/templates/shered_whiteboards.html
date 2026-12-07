@@ -1,7 +1,14 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block site_name %}Wspólne Tablice{% endblock %}
+{% block site_name %}{% if selected_group %}Tablice grupy {{ selected_group.class_name }} {{ selected_group.class_year }}{% else %}Wspólne Tablice{% endif %}{% endblock %}
+{% block site_actions %}
+{% if selected_group %}
+<a class="btn btn-secondary btn-sm d-sm-inline-block" role="button" href="{% url 'shared' %}">
+    <i class="fas fa-list fa-sm text-white-50"></i>&nbsp;Wszystkie tablice
+  </a>
+{% endif %}
+{% endblock %}
 {% block content %}
   <div id="cards" class="row" style="overflow-y: scroll;height: 70vh;">
     {% if tables %}
