@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import uuid
 from asyncio import gather
 from collections import defaultdict
@@ -14,7 +15,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.timezone import now
 from faker import Faker
 
-from draw.utils import Chain, dump_content, user_id_for_room
+from draw.utils import Chain, dump_content, prune_deleted_elements, referenced_file_ids, user_id_for_room
 from draw.utils.auth import user_is_authenticated, user_is_authorized, user_is_staff
 from draw.utils.django_loaded import LoggingAsyncJsonWebsocketConsumer
 
@@ -268,7 +269,11 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
             differences_detected = True
 
         if differences_detected:
-            known_file_ids = set(e['fileId'] for e in elements if 'fileId' in e)
+            # stare "nagrobki" zmazanych elementow nie sa juz potrzebne - wyrzucamy je,
+            # zeby tablica nie rosla w nieskonczonosc
+            elements = prune_deleted_elements(
+                elements, settings.DELETED_ELEMENTS_TTL_MSEC, int(time.time() * 1000))
+            known_file_ids = referenced_file_ids(elements)
 
             elements_to_store, _ = dump_content(elements, force_compression=True)
             room_tuple, _ = await gather(

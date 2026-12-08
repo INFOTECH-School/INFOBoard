@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from typing import Literal
+import time
+from typing import Literal, Optional, Set
 from urllib.parse import urlunsplit
 
 from channels.db import database_sync_to_async
@@ -11,7 +12,8 @@ from django.shortcuts import redirect, render, get_object_or_404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from draw.utils import absolute_reverse, async_get_object_or_404, make_room_name, reverse_with_query, validate_room_name
+from draw.utils import (absolute_reverse, async_get_object_or_404, make_room_name, prune_deleted_elements,
+                        referenced_file_ids, reverse_with_query, validate_room_name)
 from draw.utils.auth import Unauthenticated, require_staff_user, user_is_authenticated, user_is_staff, \
     group_and_login_required, owner_required
 
@@ -36,8 +38,21 @@ def reverse_ws_url(request: HttpRequest, route: Literal["replay", "collaborate"]
 
 
 @database_sync_to_async
-def get_file_dicts(room_obj: m.ExcalidrawRoom):
-    return {f.element_file_id: f.to_excalidraw_file_schema().dict() for f in room_obj.files.all()}
+def get_file_dicts(room_obj: m.ExcalidrawRoom, only_ids: Optional[Set[str]] = None):
+    """
+    Pliki (obrazki) pokoju jako slowniki Excalidraw. Jesli podano ``only_ids``, zwraca tylko
+    te pliki - nie ma sensu wysylac do przegladarki obrazkow, ktorych nie ma juz na tablicy.
+    """
+    files = room_obj.files.all()
+    if only_ids is not None:
+        files = files.filter(element_file_id__in=only_ids)
+    return {f.element_file_id: f.to_excalidraw_file_schema().dict() for f in files}
+
+
+def live_room_elements(room_obj: m.ExcalidrawRoom):
+    """Elementy tablicy bez starych, zmazanych elementow."""
+    return prune_deleted_elements(
+        room_obj.elements, settings.DELETED_ELEMENTS_TTL_MSEC, int(time.time() * 1000))
 
 
 @database_sync_to_async
@@ -58,10 +73,11 @@ async def room(request: HttpRequest, room_name: str):
         async_get_object_or_404(m.ExcalidrawRoom, room_name=room_name),
         get_username(request.user))
 
+    elements = live_room_elements(room_obj)
     is_lti_room, is_staff, file_dicts = await asyncio.gather(
         course_exists(room_obj),
         user_is_staff(request.user),
-        get_file_dicts(room_obj))
+        get_file_dicts(room_obj, referenced_file_ids(elements)))
 
     return render(request, 'collab/room.html', {
         'excalidraw_config': {
@@ -77,9 +93,10 @@ async def room(request: HttpRequest, room_name: str):
             'SOCKET_URL': reverse_ws_url(request, "collaborate", room_name),
             'USER_NAME': username,
             'USER_IS_STAFF': is_staff,
+            'DELETED_ELEMENTS_TTL_MSEC': settings.DELETED_ELEMENTS_TTL_MSEC,
         },
         'custom_messages': custom_messages(),
-        'initial_elements': room_obj.elements,
+        'initial_elements': elements,
         'files': file_dicts,
         'room': room_obj,
         'show_privacy_notice': not is_lti_room and room_obj.tracking_enabled
@@ -108,6 +125,7 @@ async def replay(request: HttpRequest, room_name: str, **kwargs):
 @group_and_login_required
 async def read_only(request: HttpRequest, room_name: str, **kwargs):
     room_obj = await async_get_object_or_404(m.ExcalidrawRoom, room_name=room_name)
+    elements = live_room_elements(room_obj)
     return render(request, 'collab/room.html', {
         'excalidraw_config': {
             'FILE_URL_TEMPLATE': absolute_reverse(request, 'api-1:put_file', kwargs={
@@ -117,9 +135,10 @@ async def read_only(request: HttpRequest, room_name: str, **kwargs):
             'LIBRARY_RETURN_URL': absolute_reverse(request, 'collab:add-library'),
             'ROOM_NAME': room_name,
             'SOCKET_URL': reverse_ws_url(request, "collaborate", room_name),
+            'DELETED_ELEMENTS_TTL_MSEC': settings.DELETED_ELEMENTS_TTL_MSEC,
         },
         'custom_messages': custom_messages(),
-        'initial_elements': room_obj.elements,
-        'files': await get_file_dicts(room_obj),
+        'initial_elements': elements,
+        'files': await get_file_dicts(room_obj, referenced_file_ids(elements)),
         'room': room_obj,
     })

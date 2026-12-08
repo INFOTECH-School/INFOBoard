@@ -126,7 +126,8 @@ class ExcalidrawRoom(models.Model):
 
     @elements.setter
     def elements(self, val: JSONType = None):
-        self._elements = dump_content(val, force_compression=True)
+        # dump_content zwraca krotke (bajty, czy_skompresowane)
+        self._elements, _ = dump_content(val, force_compression=True)
 
     @cached_property
     def compressed_size(self):
