@@ -1,474 +1,263 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load ui %}
 
-{% block site_name %}Moje Tablice{% endblock %}
+{% block title %}Moje tablice{% endblock %}
+{% block site_name %}Moje tablice{% endblock %}
+{% block site_desc %}<p class="ui-pagehead__desc">Tablice, które utworzyłeś. Udostępniaj je grupom i decyduj, kto może rysować.</p>{% endblock %}
 {% block site_actions %}
-  <div class="d-flex flex-column flex-md-row gap-2 align-items-stretch align-items-md-center w-100">
+  {% if tables %}
+  <div class="ib-search">
+    <span class="ib-search__ico">{% icon "search" %}</span>
+    <input id="boardSearch" class="ui-input" type="search" placeholder="Szukaj tablic…" aria-label="Szukaj tablic" autocomplete="off">
+    <button id="clearSearch" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain ib-search__clear" type="button">{% icon "close" label="Wyczyść wyszukiwanie" %}</button>
+  </div>
+  {% endif %}
+  <button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-modal-open="#nowaTablicaModal">{% icon "plus" %}Nowa tablica</button>
+{% endblock %}
 
-
-    <div class="input-group" style="max-width:420px;">
-      <span class="input-group-text" id="searchIcon" title="Szukaj tablic">
-        <i class="fas fa-search"></i>
-      </span>
-      <input
-        id="boardSearch"
-        type="search"
-        class="form-control"
-        placeholder="Szukaj tablic…"
-        aria-label="Szukaj tablic"
-        aria-describedby="searchIcon"
-      >
-      <button id="clearSearch" class="btn btn-outline-secondary" type="button" title="Wyczyść">
-        <i class="fas fa-times"></i>
-      </button>
+{% block content %}
+  {% if tables %}
+  <div id="cards" class="ib-grid">
+    {% for board in tables %}
+      <article class="ui-card ib-tile" data-search="{{ board.user_room_name|lower }}">
+        <div class="ib-tile__top">
+          <div class="ib-tile__titles">
+            <h2 class="ib-tile__title" data-search-title>{{ board.user_room_name }}</h2>
+            {% if board.group_ids %}
+              <div class="ib-tile__chips"><span class="ui-badge ui-badge--accent">{% icon "users" %}Udostępniona grupom</span></div>
+            {% endif %}
+          </div>
+          <details class="ib-menu">
+            <summary class="ui-iconbtn ui-iconbtn--md">{% icon "more" label="Akcje tablicy" %}</summary>
+            <div class="ib-menu__list">
+              <button class="ib-menu__item" type="button" data-modal-open="#shareBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-groups="{{ board.group_ids }}">{% icon "share" %}Udostępnij grupom</button>
+              <button class="ib-menu__item" type="button" data-modal-open="#addWritingUsersBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}"
+                      data-board-drawers="{{ board.drawer_ids }}">{% icon "pencil" %}Kto może rysować</button>
+              <button class="ib-menu__item" type="button" data-modal-open="#renameBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "board" %}Zmień nazwę</button>
+              <div class="ib-menu__sep"></div>
+              <button class="ib-menu__item" type="button" data-modal-open="#archiveBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "archive" %}Archiwizuj</button>
+              <button class="ib-menu__item ib-menu__item--danger" type="button" data-modal-open="#deleteBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "trash" %}Usuń</button>
+            </div>
+          </details>
+        </div>
+        <div class="ib-tile__meta">
+          <span>Edytowano <b class="ui-num">{{ board.last_update|date:"d.m.Y, H:i" }}</b></span>
+          <span>Utworzono <span class="ui-num">{{ board.created_at|date:"d.m.Y" }}</span></span>
+        </div>
+        <div class="ib-tile__foot">
+          <a class="ui-btn ui-btn--soft ui-btn--sm" href="{% url 'collab:room' board.room_name %}">{% icon "pencil" %}Otwórz tablicę</a>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ui-card ui-empty">
+    <span class="ui-empty__glyph">{% icon "board" %}</span>
+    <p class="ui-empty__title">Nie masz jeszcze żadnej tablicy</p>
+    <p class="ui-empty__text">Utwórz pierwszą tablicę, a potem udostępnij ją grupie uczniów.</p>
+    <div class="ui-empty__action">
+      <button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-modal-open="#nowaTablicaModal">{% icon "plus" %}Nowa tablica</button>
     </div>
   </div>
-
-  <a class="btn btn-primary btn-sm d-sm-inline-block" style="white-space: nowrap;" role="button" href="#" data-bs-toggle="modal" data-bs-target="#nowaTablicaModal">
-    <i class="fas fa-plus fa-sm text-white-50"></i><test >&nbsp;Nowa Tablica</test>
-  </a>
-{% endblock %}
-{% block content %}
-  <div id="cards" class="row" style="overflow-y: scroll;height: 70vh;">
-    {% if tables %}
-      {% for board in tables %}
-        <div class="col-md-6 col-xl-3 mb-4" data-board-name="{{ board.user_room_name|lower }}">
-          <div class="card shadow border-left-success py-2">
-            <div class="card-header d-flex justify-content-between align-items-center gap-2" style="background: transparent;">
-              <span class="text-primary fw-bold m-0 board-title">
-                {{ board.user_room_name }}
-              </span>
-              <div class="dropdown no-arrow">
-                <button class="btn btn-link btn-sm dropdown-toggle" aria-expanded="false" data-bs-toggle="dropdown" type="button">
-                  <i class="fas fa-ellipsis-v text-gray-400"></i>
-                </button>
-                <div class="dropdown-menu shadow dropdown-menu-end animated--fade-in">
-                  <p class="text-center dropdown-header">Akcje</p>
-                  <!-- Use pre-computed board.group_ids for the share button -->
-                  <a class="dropdown-item share-board-btn" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-groups="{{ board.group_ids }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#shareBoardModal">
-                     Udostępnianie
-                  </a>
-                  <a class="dropdown-item rename-board-btn" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#renameBoardModal">
-                    Zmień nazwę
-                  </a>
-                   <a class="dropdown-item rename-board-btn" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#addWritingUsersBoardModal">
-                    Pozwól rysować osobom
-                  </a>
-                  <div class="dropdown-divider"></div>
-                  <a class="dropdown-item archive-board" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#archiveBoardModal">
-                    Archiwizuj
-                  </a>
-                  <a class="dropdown-item delete-board" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#deleteBoardModal">
-                    Usuń
-                  </a>
-                </div>
-              </div>
-            </div>
-            <div class="card-body" style="background: transparent;">
-              <div class="row g-0 align-items-center">
-                <div class="col me-2">
-                  <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                    <span class="d-lg-flex justify-content-lg-start">Edytowano:&nbsp;<b>{{ board.last_update }}</b></span>
-                    <span class="d-lg-flex justify-content-lg-start">Utworzono: {{ board.created_at }}</span>
-                  </div>
-                  <div class="text-dark fw-bold h5 mb-0">
-                    <hr>
-                    <a href="{% url 'collab:room' board.room_name %}">
-                      <button class="btn btn-primary" type="button">Rysuj</button>
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      {% endfor %}
-    {% else %}
-      <div class="col-md-6 col-xl-3 mb-4" data-board-name="{{ board.user_room_name|lower }}">
-        <div class="card shadow border-left-danger py-2">
-          <div class="card-header d-flex justify-content-between align-items-center" style="background: transparent;">
-            <span class="text-primary fw-bold m-0">Brak tablic</span>
-          </div>
-          <div class="card-body" style="background: transparent;">
-            <div class="row g-0 align-items-center">
-              <div class="col me-2">
-                <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                  <span class="d-lg-flex justify-content-lg-start">Utwórz nową tablicę</span>
-                </div>
-                <div class="text-dark fw-bold h5 mb-0">
-                  <hr>
-                  <button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#nowaTablicaModal">Nowa Tablica</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    {% endif %}
-  </div>
+  {% endif %}
 {% endblock %}
 
 {% block modals %}
-  <!-- Modal: Nowa Tablica -->
-  <div class="modal fade" id="nowaTablicaModal" tabindex="-1" aria-labelledby="nowaTablicaModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="nowaTablicaModalLabel">Nowa Tablica</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'my' %}">
-          <div class="modal-body">
-            {% csrf_token %}
-            <div class="mb-3">
-              <label for="tablicaNazwa" class="form-label">Nazwa Tablicy</label>
-              <input type="text" class="form-control" id="tablicaNazwa" name="room_name" minlength="5" maxlength="50" placeholder="Wprowadź nazwę tablicy" required>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Zamknij</button>
-            <button type="submit" class="btn btn-primary">Zapisz</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="nowaTablicaModal" aria-labelledby="nowaTablicaModalLabel">
+    <form method="POST" action="{% url 'my' %}">
+      {% csrf_token %}
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="nowaTablicaModalLabel">Nowa tablica</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <label class="ui-field">
+          <span class="ui-field__label">Nazwa tablicy</span>
+          <input type="text" class="ui-input" id="tablicaNazwa" name="room_name" minlength="5" maxlength="50" placeholder="np. Funkcje kwadratowe 2B" required>
+          <span class="ui-field__hint">Od 5 do 50 znaków.</span>
+        </label>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Utwórz tablicę</button>
+      </div>
+    </form>
+  </dialog>
 
-  <!-- Modal: Potwierdzenie usunięcia tablicy -->
-  <div class="modal fade" id="deleteBoardModal" tabindex="-1" aria-labelledby="deleteBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="deleteBoardModalLabel">Potwierdzenie usunięcia tablicy</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'my' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <p>Czy na pewno chcesz usunąć tablicę <strong id="modalBoardName"></strong>?</p>
-            <input type="hidden" name="room_name" id="modalBoardId" value="">
-            <input type="hidden" name="_method" value="DELETE">
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-danger">Usuń</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="deleteBoardModal" aria-labelledby="deleteBoardModalLabel">
+    <form method="POST" action="{% url 'my' %}">
+      {% csrf_token %}
+      <input type="hidden" name="room_name" id="modalBoardId" value="">
+      <input type="hidden" name="_method" value="DELETE">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="deleteBoardModalLabel">Usunąć tablicę?</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <p>Tablica <strong id="modalBoardName"></strong> zostanie usunięta razem z całą zawartością. Tej operacji nie można cofnąć.</p>
+        <p>Jeśli chcesz ją tylko schować, użyj archiwizacji.</p>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--danger ui-btn--md">Usuń tablicę</button>
+      </div>
+    </form>
+  </dialog>
 
-  <!-- Modal: Potwierdzenie archiwizacji tablicy -->
-  <div class="modal fade" id="archiveBoardModal" tabindex="-1" aria-labelledby="archiveBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="archiveBoardModalLabel">Archiwizacja tablicy</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'my' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <p>Czy na pewno chcesz zarchiwizować tablicę <strong id="archiveModalBoardName"></strong>? Tablica zniknie z aktywnej listy, ale będzie ją można przywrócić z archiwum.</p>
-            <input type="hidden" name="room_name" id="archiveModalBoardId" value="">
-            <input type="hidden" name="_method" value="ARCHIVE">
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-warning">Archiwizuj</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="archiveBoardModal" aria-labelledby="archiveBoardModalLabel">
+    <form method="POST" action="{% url 'my' %}">
+      {% csrf_token %}
+      <input type="hidden" name="room_name" id="archiveModalBoardId" value="">
+      <input type="hidden" name="_method" value="ARCHIVE">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="archiveBoardModalLabel">Zarchiwizować tablicę?</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <p>Tablica <strong id="archiveModalBoardName"></strong> zniknie z listy, ale możesz ją w każdej chwili przywrócić z archiwum.</p>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Archiwizuj</button>
+      </div>
+    </form>
+  </dialog>
 
-  <!-- Modal: Zmiana nazwy tablicy -->
-  <div class="modal fade" id="renameBoardModal" tabindex="-1" aria-labelledby="renameBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="renameBoardModalLabel">Zmień nazwę tablicy</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'my' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <div class="mb-3">
-              <label for="renameBoardInput" class="form-label">Nowa nazwa tablicy</label>
-              <input type="text" class="form-control" id="renameBoardInput" name="new_room_name" required maxlength="50" minlength="5">
-            </div>
-            <!-- Hidden field for board id -->
-            <input type="hidden" name="room_name" id="renameBoardId" value="">
-            <input type="hidden" name="_method" value="PUT">
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-primary">Zmień nazwę</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="renameBoardModal" aria-labelledby="renameBoardModalLabel">
+    <form method="POST" action="{% url 'my' %}">
+      {% csrf_token %}
+      <input type="hidden" name="room_name" id="renameBoardId" value="">
+      <input type="hidden" name="_method" value="PUT">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="renameBoardModalLabel">Zmień nazwę tablicy</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <label class="ui-field">
+          <span class="ui-field__label">Nowa nazwa</span>
+          <input type="text" class="ui-input" id="renameBoardInput" name="new_room_name" required maxlength="50" minlength="5">
+          <span class="ui-field__hint">Od 5 do 50 znaków.</span>
+        </label>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Zapisz nazwę</button>
+      </div>
+    </form>
+  </dialog>
 
-  <!-- Modal: Dodanie użytkowników do edycji -->
-    <div class="modal fade" id="addWritingUsersBoardModal" tabindex="-1" aria-labelledby="addWritingUsersBoardModal" aria-hidden="true">
-     <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="shareUsersModalLabel">Wybierz osoby do udostępnienia</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
+  <dialog class="ui-modal" id="addWritingUsersBoardModal" aria-labelledby="addWritingUsersLabel">
+    <form id="beloved_users_form" method="POST" action="{% url 'my' %}">
+      {% csrf_token %}
+      <input type="hidden" name="_method" value="PATCH">
+      <input type="hidden" name="board_id" id="addWritingUsersBoardModalBoardId" value="">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="addWritingUsersLabel">Kto może rysować</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-      <form id="beloved_users_form" method="POST" action="{% url 'my' %}">
-        {% csrf_token %}
-        <div class="modal-body">
-          <!-- Hidden input for method -->
-          <input type="hidden" name="_method" value="PATCH">
-          <div class="mb-3">
-            {% for user in users %}
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="users" id="userCheckbox{{ user.id }}" value="{{ user.id }}">
-                <label class="form-check-label" for="userCheckbox{{ user.id }}">
-                  {{ user }}
-                </label>
-              </div>
-            {% endfor %}
-          {% for user in users_that_can_draw %}
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="users" id="userCheckbox{{ user.id }}" value="{{ user.id }}" checked>
-                <label class="form-check-label" for="userCheckbox{{ user.id }}">
-                  {{ user }}
-                </label>
-              </div>
+      <div class="ui-modal__body">
+        {% if draw_candidates %}
+          <p>Zaznaczone osoby mogą rysować na tablicy <strong id="addWritingUsersBoardName"></strong>. Pozostali członkowie grup tylko ją oglądają.</p>
+          <div class="ib-checklist">
+            {% for user in draw_candidates %}
+              <label class="ui-check">
+                <input class="drawer-checkbox" type="checkbox" name="users" value="{{ user.pk }}">
+                <span class="ui-check__box">{% icon "check" %}</span>
+                <span class="ui-check__txt">{% firstof user.get_full_name user.username %}<span class="ui-check__sub">{{ user.username }}</span></span>
+              </label>
             {% endfor %}
           </div>
-          <input type="hidden" name="board_id" id="addWritingUsersBoardModalBoardId" value="">
-
-        </div>
-        {% if users|length > 0 or users_that_can_draw|length > 0 %}
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-          <button id="beloved_users" type="submit" class="btn btn-primary">Wyślij</button>
-        </div>
         {% else %}
-        <div class="modal-body">
-          <p class="text-danger">Brak użytkowników w grupie.</p><p>Aby użytkownik mógł edytować tablicę, należy dodać ją do grupy, w której znajduje się ten użytkownik i zaznaczyć go na liście </p>
-        </div>
-        {% endif %}
-      </form>
-    </div>
-  </div>
-  </div>
-  <!-- Modal: Udostępnij tablicę grupom -->
-  <div class="modal fade" id="shareBoardModal" tabindex="-1" aria-labelledby="shareBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="shareBoardModalLabel">Udostępnij tablicę grupom</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'share_board' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <!-- Hidden input for board id -->
-            <input type="hidden" name="board_id" id="shareBoardId" value="">
-            <p>Wybierz grupy, do których chcesz udostępnić tę tablicę:</p>
-            <div class="mb-3">
-              {% for group in groups %}
-                <div class="form-check">
-                  <input class="form-check-input group-checkbox" type="checkbox" name="groups" id="groupCheckbox{{ group.group_id }}" value="{{ group.group_id }}">
-                  <label class="form-check-label" for="groupCheckbox{{ group.group_id }}">
-                    {{ group.class_name }} ({{ group.class_year }}) - {{ group.category }}
-                  </label>
-                </div>
-              {% endfor %}
+          <div class="ui-alert ui-alert--info">
+            <span class="ui-glyph ui-glyph--info">{% icon "info" %}</span>
+            <div class="ui-alert__body">
+              <p class="ui-alert__text">W Twoich grupach nie ma jeszcze uczniów.</p>
+              <p class="ui-field__hint">Udostępnij tablicę grupie, a gdy uczniowie dołączą kodem, będzie można ich tu zaznaczyć.</p>
             </div>
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-primary">Zapisz zmiany</button>
-          </div>
-        </form>
+        {% endif %}
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>{% if draw_candidates %}Anuluj{% else %}Zamknij{% endif %}</button>
+        {% if draw_candidates %}
+          <button id="beloved_users" type="submit" class="ui-btn ui-btn--primary ui-btn--md">Zapisz uprawnienia</button>
+        {% endif %}
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="ui-modal" id="shareBoardModal" aria-labelledby="shareBoardModalLabel">
+    <form method="POST" action="{% url 'share_board' %}">
+      {% csrf_token %}
+      <input type="hidden" name="board_id" id="shareBoardId" value="">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="shareBoardModalLabel">Udostępnij grupom</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
+      </div>
+      <div class="ui-modal__body">
+        {% if groups %}
+          <p>Uczniowie z zaznaczonych grup zobaczą tę tablicę w zakładce „Wspólne tablice”.</p>
+          <div class="ib-checklist">
+            {% for group in groups %}
+              <label class="ui-check">
+                <input class="group-checkbox" type="checkbox" name="groups" value="{{ group.group_id }}">
+                <span class="ui-check__box">{% icon "check" %}</span>
+                <span class="ui-check__txt">{{ group.class_name }} · {{ group.class_year }}<span class="ui-check__sub">{{ group.category }}</span></span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="ui-alert ui-alert--info">
+            <span class="ui-glyph ui-glyph--info">{% icon "info" %}</span>
+            <div class="ui-alert__body"><p class="ui-alert__text">Nie masz jeszcze żadnej grupy. Utwórz ją w zakładce „Grupy”.</p></div>
+          </div>
+        {% endif %}
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        {% if groups %}<button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Zapisz udostępnianie</button>{% endif %}
+      </div>
+    </form>
+  </dialog>
 {% endblock %}
 
 {% block extra_script %}
-  <script>
-    // Modal: Delete Board
-    var deleteBoardModal = document.getElementById('deleteBoardModal');
-    deleteBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      var boardName = button.getAttribute('data-board-name');
-      var boardId = button.getAttribute('data-board-id');
-      var modalBoardName = deleteBoardModal.querySelector('#modalBoardName');
-      var modalBoardId = deleteBoardModal.querySelector('#modalBoardId');
-      modalBoardName.textContent = boardName;
-      modalBoardId.value = boardId;
-    });
-
-    // Modal: Archive Board
-    var archiveBoardModal = document.getElementById('archiveBoardModal');
-    archiveBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      var boardName = button.getAttribute('data-board-name');
-      var boardId = button.getAttribute('data-board-id');
-      archiveBoardModal.querySelector('#archiveModalBoardName').textContent = boardName;
-      archiveBoardModal.querySelector('#archiveModalBoardId').value = boardId;
-    });
-
-    // Modal: Rename Board
-    var renameBoardModal = document.getElementById('renameBoardModal');
-    renameBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      var boardName = button.getAttribute('data-board-name');
-      var boardId = button.getAttribute('data-board-id');
-      var inputField = renameBoardModal.querySelector('#renameBoardInput');
-      var hiddenField = renameBoardModal.querySelector('#renameBoardId');
-      inputField.value = boardName;
-      hiddenField.value = boardId;
-    });
-
-    // Modal: Share Board with Groups
-    var shareBoardModal = document.getElementById('shareBoardModal');
-    shareBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      var boardId = button.getAttribute('data-board-id');
-      var boardGroupsStr = button.getAttribute('data-board-groups'); // Should be a comma-separated string of group IDs
-      console.log("Raw board groups:", boardGroupsStr);
-      var boardGroups = boardGroupsStr ? boardGroupsStr.split(',') : [];
-      console.log("Parsed board groups:", boardGroups);
-      shareBoardModal.querySelector('#shareBoardId').value = boardId;
-      var checkboxes = shareBoardModal.querySelectorAll('.group-checkbox');
-      checkboxes.forEach(function(checkbox) {
-        checkbox.checked = boardGroups.includes(String(checkbox.value));
-      });
-    });
-    // Modal: Add Writing Users to Board
-    var addWritingUsersModal = document.getElementById('addWritingUsersBoardModal');
-    addWritingUsersModal.addEventListener('show.bs.modal', function (event) {
-      var button  = event.relatedTarget;                            // przycisk, który otworzył modal
-      var boardId = button.getAttribute('data-board-id');           // pobierz board_id z data-attribute
-      var hiddenField = addWritingUsersModal.querySelector('#addWritingUsersBoardModalBoardId');
-      hiddenField.value = boardId;                                  // ustaw wartość w ukrytym polu
-    });
-
-  </script>
-
-
 <script>
   (function () {
-    const input = document.getElementById('boardSearch');
-    const clearBtn = document.getElementById('clearSearch');
-    const grid = document.getElementById('cards') || document.querySelector('[data-cards-grid], .row');
-    if (!grid) return;
-    const cards = Array.from(grid.querySelectorAll('[data-board-name]'));
-    let noResultsEl = null;
-    let debounceTimer = null;
-
-    const norm = s => (s || '')
-      .toString()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .trim();
-
-    function ensureNoResultsEl() {
-      if (!noResultsEl) {
-        noResultsEl = document.createElement('div');
-        noResultsEl.className = 'col-12';
-        noResultsEl.innerHTML = `
-          <div class="alert alert-warning shadow-sm mb-4" role="alert">
-            Brak wyników dla podanego wyszukiwania.
-          </div>`;
-      }
-      return noResultsEl;
+    function on(id, fn) {
+      var m = document.getElementById(id);
+      if (m) m.addEventListener('modal:show', function (e) { fn(m, e.relatedTarget); });
     }
-
-    function highlightName(cardEl, queryRaw) {
-      const nameSpan = cardEl.querySelector('.card-header span.text-primary, .card-header .text-primary, .card-header strong');
-      if (!nameSpan) return;
-      const original = nameSpan.getAttribute('data-original') || nameSpan.textContent;
-      if (!nameSpan.getAttribute('data-original')) {
-        nameSpan.setAttribute('data-original', original);
-      }
-      if (!queryRaw) {
-        nameSpan.innerHTML = original;
-        return;
-      }
-      const q = norm(queryRaw);
-      const text = original;
-      const textNorm = norm(text);
-      const idx = textNorm.indexOf(q);
-      if (idx === -1) { nameSpan.innerHTML = original; return; }
-      const start = idx;
-      const end = idx + q.length;
-      nameSpan.innerHTML = [
-        text.slice(0, start),
-        '<mark>',
-        text.slice(start, end),
-        '</mark>',
-        text.slice(end)
-      ].join('');
-    }
-
-    function applyFilter(qRaw) {
-      const q = norm(qRaw);
-      let visible = 0;
-      cards.forEach(card => {
-        const hay = norm(card.getAttribute('data-board-name'));
-        const match = !q || hay.includes(q);
-        card.style.display = match ? '' : 'none';
-        highlightName(card, match ? qRaw : '');
-        if (match) visible++;
-      });
-      if (visible === 0) {
-        const el = ensureNoResultsEl();
-        if (!grid.contains(el)) grid.appendChild(el);
-      } else if (noResultsEl && grid.contains(noResultsEl)) {
-        grid.removeChild(noResultsEl);
-      }
-    }
-
-    function debouncedFilter() {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => applyFilter(input.value), 120);
-    }
-
-    input?.addEventListener('input', debouncedFilter);
-    clearBtn?.addEventListener('click', () => {
-      input.value = '';
-      input.focus();
-      applyFilter('');
+    on('deleteBoardModal', function (m, b) {
+      m.querySelector('#modalBoardName').textContent = b.dataset.boardName;
+      m.querySelector('#modalBoardId').value = b.dataset.boardId;
     });
-
-    const params = new URLSearchParams(location.search);
-    const preset = params.get('q');
-    if (preset) {
-      input.value = preset;
-      applyFilter(preset);
-    }
+    on('archiveBoardModal', function (m, b) {
+      m.querySelector('#archiveModalBoardName').textContent = b.dataset.boardName;
+      m.querySelector('#archiveModalBoardId').value = b.dataset.boardId;
+    });
+    on('renameBoardModal', function (m, b) {
+      m.querySelector('#renameBoardInput').value = b.dataset.boardName;
+      m.querySelector('#renameBoardId').value = b.dataset.boardId;
+    });
+    on('shareBoardModal', function (m, b) {
+      var ids = b.dataset.boardGroups ? b.dataset.boardGroups.split(',') : [];
+      m.querySelector('#shareBoardId').value = b.dataset.boardId;
+      m.querySelectorAll('.group-checkbox').forEach(function (c) { c.checked = ids.indexOf(String(c.value)) !== -1; });
+    });
+    on('addWritingUsersBoardModal', function (m, b) {
+      m.querySelector('#addWritingUsersBoardModalBoardId').value = b.dataset.boardId;
+      var name = m.querySelector('#addWritingUsersBoardName');
+      if (name) name.textContent = b.dataset.boardName;
+      var ids = b.dataset.boardDrawers ? b.dataset.boardDrawers.split(',') : [];
+      m.querySelectorAll('.drawer-checkbox').forEach(function (c) { c.checked = ids.indexOf(String(c.value)) !== -1; });
+    });
+    window.ibAttachSearch('boardSearch', 'clearSearch', 'cards', 'Brak tablic o takiej nazwie');
   })();
 </script>
-
 {% endblock %}

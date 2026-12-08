@@ -1,3 +1,81 @@
 from django.test import TestCase
+from django.urls import reverse
 
-# Create your tests here.
+from collab.models import BoardGroups, CustomUser, ExcalidrawRoom
+
+
+class PanelPagesRenderTests(TestCase):
+    """Kazda strona panelu renderuje sie dla nauczyciela i ucznia (z danymi i bez)."""
+
+    def setUp(self):
+        self.teacher = CustomUser.objects.create_user(
+            'nauczyciel', password='x', is_creator=True, first_name='Jan', last_name='Kowalski')
+        self.student = CustomUser.objects.create_user('uczen', password='x', first_name='Ala')
+        self.room = ExcalidrawRoom.objects.create(user_room_name='Funkcje <b>kwadratowe</b>',
+                                                  room_created_by=self.teacher)
+        self.group = BoardGroups.objects.create(class_name='1A', class_year=2026, owner=self.teacher)
+        self.group.boards.add(self.room)
+        self.group.users.add(self.student)
+        self.room.users_that_can_draw.add(self.student)
+
+    def get_ok(self, name, **kwargs):
+        resp = self.client.get(reverse(name, kwargs=kwargs or None))
+        self.assertEqual(resp.status_code, 200, name)
+        return resp.content.decode()
+
+    def test_teacher_pages(self):
+        self.client.force_login(self.teacher)
+        for name in ('my', 'my_board_groups', 'archived', 'archived_groups', 'shared', 'shared_board_groups'):
+            html = self.get_ok(name)
+            self.assertIn('ui-sidenav', html)
+        # nazwa tablicy jest escapowana
+        html = self.get_ok('my')
+        self.assertIn('Funkcje &lt;b&gt;kwadratowe&lt;/b&gt;', html)
+        # okno "Kto moze rysowac" zaznacza osoby per tablica
+        self.assertIn(f'data-board-drawers="{self.student.pk}"', html)
+
+    def test_student_pages(self):
+        self.client.force_login(self.student)
+        for name in ('shared', 'shared_board_groups'):
+            self.get_ok(name)
+        html = self.client.get(reverse('shared') + f'?group={self.group.group_id}').content.decode()
+        self.assertIn('Tablice grupy 1A', html)
+        self.assertIn('Możesz rysować', html)
+
+    def test_empty_states(self):
+        empty = CustomUser.objects.create_user('nowy', password='x', is_creator=True)
+        self.client.force_login(empty)
+        self.assertIn('Nie masz jeszcze żadnej tablicy', self.get_ok('my'))
+        self.assertIn('Nie masz jeszcze żadnej grupy', self.get_ok('my_board_groups'))
+        self.assertIn('Archiwum jest puste', self.get_ok('archived'))
+
+    def test_login_page(self):
+        resp = self.client.get(reverse('custom_login'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('Zaloguj się', resp.content.decode())
+
+
+class LoginLandingTests(TestCase):
+    def setUp(self):
+        self.teacher = CustomUser.objects.create_user('n', password='haslo-123', is_creator=True)
+        self.student = CustomUser.objects.create_user('u', password='haslo-123')
+
+    def login(self, username, next_url=''):
+        url = reverse('custom_login') + (f'?next={next_url}' if next_url else '')
+        return self.client.post(url, {'username': username, 'password': 'haslo-123'})
+
+    def test_teacher_lands_on_own_groups(self):
+        self.assertRedirects(self.login('n'), reverse('my_board_groups'))
+
+    def test_student_lands_on_shared_groups(self):
+        self.assertRedirects(self.login('u'), reverse('shared_board_groups'))
+
+    def test_index_redirects_by_role(self):
+        self.client.force_login(self.student)
+        self.assertRedirects(self.client.get(reverse('index')), reverse('shared_board_groups'))
+
+    def test_next_inside_site_is_kept(self):
+        self.assertRedirects(self.login('n', reverse('archived')), reverse('archived'))
+
+    def test_external_next_is_ignored(self):
+        self.assertRedirects(self.login('n', 'https://evil.example.com/'), reverse('my_board_groups'))
