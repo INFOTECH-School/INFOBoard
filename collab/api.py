@@ -1,8 +1,9 @@
 from asyncio import gather
 
 from asgiref.sync import sync_to_async
+from django.core.exceptions import ValidationError
 from django.db.utils import IntegrityError
-from django.http import HttpRequest
+from django.http import HttpRequest, JsonResponse
 from ninja import Router
 
 from draw.utils import async_get_object_or_404
@@ -31,7 +32,10 @@ async def get_file(request: HttpRequest, room_name: str, file_id: str):
 @owner_required
 async def put_file(request: HttpRequest, room_name: str, file_id: str,
                    content: ExcalidrawBinaryFile):
-    file_obj = m.ExcalidrawFile.from_excalidraw_file_schema(room_name, content)
+    try:
+        file_obj = m.ExcalidrawFile.from_excalidraw_file_schema(room_name, content)
+    except ValidationError as e:
+        return JsonResponse({'detail': e.messages}, status=400)
     try:
         await sync_to_async(file_obj.save)()
     except IntegrityError:
@@ -56,5 +60,6 @@ async def get_record_ids(request: HttpRequest, room_name: str):
 @collab_router.get('/{room_name}/records/{pk}.json', url_name="get_record")
 @owner_required
 async def get_record(request: HttpRequest, room_name: str, pk: int):
-    log_obj = await async_get_object_or_404(m.ExcalidrawLogRecord, pk=pk)
+    # wpis musi nalezec do tej tablicy, do ktorej uzytkownik ma dostep
+    log_obj = await async_get_object_or_404(m.ExcalidrawLogRecord, pk=pk, room_name=room_name)
     return log_obj.content

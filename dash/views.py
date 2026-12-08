@@ -153,7 +153,8 @@ class MyBoardView(View):
         try:
             checked_users = CustomUser.objects.filter(pk__in=request.POST.getlist('users'))
             board_id = request.POST.get('board_id')
-            board = get_object_or_404(ExcalidrawRoom, room_name=board_id)
+            # tylko wlasciciel tablicy moze zmieniac uprawnienia do rysowania
+            board = get_object_or_404(ExcalidrawRoom, room_name=board_id, room_created_by=request.user)
             board.users_that_can_draw.set(checked_users)
             board.save()
             messages.success(request, _("Pomyślnie przypisano uprawnienia do pisania!"))

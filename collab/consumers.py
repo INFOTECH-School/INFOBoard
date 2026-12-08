@@ -16,7 +16,7 @@ from django.utils.timezone import now
 from faker import Faker
 
 from draw.utils import Chain, dump_content, prune_deleted_elements, referenced_file_ids, user_id_for_room
-from draw.utils.auth import user_is_authenticated, user_is_authorized, user_is_staff
+from draw.utils.auth import ACCESS_EDIT, ACCESS_VIEW, async_room_access_level, user_is_staff
 from draw.utils.django_loaded import LoggingAsyncJsonWebsocketConsumer
 
 from . import models as m
@@ -27,8 +27,16 @@ create_record = database_sync_to_async(m.ExcalidrawLogRecord.objects.create)
 bulk_create_records = database_sync_to_async(m.ExcalidrawLogRecord.objects.bulk_create)
 upsert_room = database_sync_to_async(m.ExcalidrawRoom.objects.update_or_create)
 get_or_create_room = database_sync_to_async(m.ExcalidrawRoom.objects.get_or_create)
-auth_room = database_sync_to_async(
-    m.ExcalidrawRoom.objects.only("room_name", "tracking_enabled").get_or_create)
+
+
+@database_sync_to_async
+def get_existing_room(room_name: str) -> Optional[m.ExcalidrawRoom]:
+    """Pokoj o podanym ID albo None (takze dla niepoprawnego UUID). Nie tworzy nowych pokoi."""
+    try:
+        return m.ExcalidrawRoom.objects.get(room_name=uuid.UUID(str(room_name)))
+    except (ValueError, m.ExcalidrawRoom.DoesNotExist):
+        return None
+
 stored_pseudonym_for_user_in_room = database_sync_to_async(
     m.Pseudonym.stored_pseudonym_for_user_in_room)
 
@@ -49,6 +57,8 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
     allowed_eventtypes = {
         'collaborator_change', 'elements_changed',
         'save_room', 'full_sync', 'files_added'}
+    # zdarzenia zmieniajace tablice - niedozwolone dla uzytkownikow "tylko do odczytu"
+    write_eventtypes = {'elements_changed', 'save_room', 'full_sync', 'files_added'}
     channel_layer_namespace = 'draw_room_'
 
     def create_task(self, coro, *, name=None):
@@ -75,31 +85,29 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
         self.kwargs = self.scope['url_route']['kwargs']
         self.user: m.CustomUser = self.scope['user']
         self.room_name = self.kwargs['room_name']
-        room, _ = await auth_room(room_name=self.room_name)
-        self.tracking_enabled = room.tracking_enabled
+        self.joined = False
+        self.read_only = True
 
-        authenticated, authorized = await gather(
-            user_is_authenticated(self.user),
-            user_is_authorized(self.user, room, self.scope.get("session")))
-        if (not settings.ALLOW_ANONYMOUS_VISITS
-            and self.room_name not in settings.PUBLIC_ROOMS
-            and not authenticated
-            and not authorized
-        ):
-            _, username = await gather(
-                super().connect(),
-                user_name(self.user)
-            )
-            who = 'Someone' if not authenticated else username
-            reason = (
-                'anonymous visits are disallowed.'
-                if not authenticated
-                else 'this user is not allowed to access the room.')
+        room = await get_existing_room(self.room_name)
+        access = await async_room_access_level(self.user, room) if room is not None else None
+        if room is not None and access is None and (
+                settings.ALLOW_ANONYMOUS_VISITS or self.room_name in settings.PUBLIC_ROOMS):
+            access = ACCESS_EDIT
+
+        if access is None:
             logger.warning(
-                '%(who)s tried to enter room %(room)s without logging in, but %(reason)s',
-                {'who': who, 'room': self.room_name, 'reason': reason})
+                '%(who)s tried to enter room %(room)s without permission.',
+                {'who': (await user_name(self.user)) or 'Someone',
+                 'room': self.room_name})
+            # klient po otrzymaniu login_required konczy sesje; kod 3000 = brak autoryzacji.
+            # samo wywolanie self.disconnect() NIE zamyka gniazda, dlatego close().
+            await super().connect()
             await self.send_json({'eventtype': 'login_required'})
-            return await self.disconnect(3000)
+            return await self.close(code=3000)
+
+        self.read_only = access == ACCESS_VIEW
+        self.tracking_enabled = room.tracking_enabled
+        self.room_name = str(room.room_name)
 
         self.user_room_id = (await stored_pseudonym_for_user_in_room(self.user, room)) \
             if self.user.id is not None \
@@ -107,6 +115,7 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         connect = await super().connect()
+        self.joined = True
 
         if self.tracking_enabled:
             # the record can be created some time around here. we don't need to wait for that. but this
@@ -124,13 +133,26 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
         return connect
 
+    async def receive_json(self, content, *args, **kwargs):
+        """
+        Odrzuca wiadomosci od klientow bez dostepu oraz zmiany tablicy od uzytkownikow,
+        ktorzy moga ja tylko ogladac.
+        """
+        if not getattr(self, 'joined', False):
+            return None
+        if self.read_only and content.get('eventtype') in self.write_eventtypes:
+            logger.warning('read-only user tried to send %s to room %s',
+                           content.get('eventtype'), self.room_name)
+            return None
+        return await super().receive_json(content, *args, **kwargs)
+
     async def disconnect(self, code):
         """
         Notify all collaborators if a client left, so they
         can remove it from their collaborator list, too.
         """
         disconnect = await super().disconnect(code)
-        if code != 3000:
+        if getattr(self, 'joined', False):
             # it is not mandatory to wait for these. it just needs
             # to be done at some point in the near future.
             self.create_task(self.notify_collaborators_about_leaving())
@@ -342,7 +364,7 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
         self.user: m.CustomUser = self.scope.get('user')
         if not await user_is_staff(self.user):
             logger.debug("User %s is not staff", self.user)
-            return await self.disconnect(3000)
+            return await self.close()
 
         logger.debug("User %s is staff", self.user)
         url_route: dict = self.scope.get('url_route', {})
@@ -353,7 +375,7 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
             self.room_name = uuid.UUID(room_name_value)
         except (ValueError, TypeError):
             logger.error("Invalid room_name UUID: %s", room_name_value)
-            return await self.disconnect(3000)
+            return await self.close()
 
         # Inicjalizacja pseudonimów użytkowników
         faker = Faker()
