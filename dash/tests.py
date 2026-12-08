@@ -79,3 +79,32 @@ class LoginLandingTests(TestCase):
 
     def test_external_next_is_ignored(self):
         self.assertRedirects(self.login('n', 'https://evil.example.com/'), reverse('my_board_groups'))
+
+
+class TeacherGroupBoardsTests(TestCase):
+    def setUp(self):
+        self.teacher = CustomUser.objects.create_user('n', password='x', is_creator=True)
+        self.other = CustomUser.objects.create_user('inny', password='x', is_creator=True)
+        self.in_group = ExcalidrawRoom.objects.create(user_room_name='W grupie', room_created_by=self.teacher)
+        self.outside = ExcalidrawRoom.objects.create(user_room_name='Poza grupa', room_created_by=self.teacher)
+        self.group = BoardGroups.objects.create(class_name='1A', owner=self.teacher)
+        self.group.boards.add(self.in_group)
+        self.client.force_login(self.teacher)
+
+    def test_shows_only_boards_of_selected_group(self):
+        html = self.client.get(reverse('my') + f'?group={self.group.group_id}').content.decode()
+        self.assertIn('W grupie', html)
+        self.assertNotIn('Poza grupa', html)
+        self.assertIn('Tablice grupy 1A', html)
+
+    def test_group_card_links_to_its_boards(self):
+        html = self.client.get(reverse('my_board_groups')).content.decode()
+        self.assertIn(f'?group={self.group.group_id}', html)
+
+    def test_someone_elses_group_is_rejected(self):
+        foreign = BoardGroups.objects.create(class_name='2B', owner=self.other)
+        resp = self.client.get(reverse('my') + f'?group={foreign.group_id}')
+        self.assertRedirects(resp, reverse('my_board_groups'))
+
+    def test_invalid_group_id_is_rejected(self):
+        self.assertRedirects(self.client.get(reverse('my') + '?group=abc'), reverse('my_board_groups'))

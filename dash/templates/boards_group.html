@@ -41,8 +41,9 @@
           <span>Tablice <b class="ui-num">{{ group.board_count }}</b></span>
         </div>
         <div class="ib-tile__foot">
-          <button class="ui-btn ui-btn--soft ui-btn--sm" type="button" data-modal-open="#showCodeModal"
-                  data-join-code="{{ group.code }}" data-group-name="{{ group.class_name }} {{ group.class_year }}">{% icon "hash" %}Pokaż kod</button>
+          <a class="ui-btn ui-btn--soft ui-btn--sm" href="{% url 'my' %}?group={{ group.group_id }}">{% icon "board" %}Zobacz tablice</a>
+          <button class="ui-btn ui-btn--secondary ui-btn--sm" type="button" data-modal-open="#showCodeModal"
+                  data-join-code="{{ group.code }}" data-group-name="{{ group.class_name }} {{ group.class_year }}">{% icon "hash" %}Kod</button>
         </div>
       </article>
     {% endfor %}

@@ -79,12 +79,10 @@
         <header class="ui-pagehead">
           {% block crumbs %}{% endblock %}
           <div class="ui-pagehead__row">
-            <div>
-              <h1 class="ui-pagehead__title">{% block site_name %}{% endblock %}</h1>
-              {% block site_desc %}{% endblock %}
-            </div>
+            <h1 class="ui-pagehead__title">{% block site_name %}{% endblock %}</h1>
             <div class="ui-pagehead__actions">{% block site_actions %}{% endblock %}</div>
           </div>
+          {% block site_desc %}{% endblock %}
         </header>
         {% block content %}{% endblock %}
       </main>

@@ -60,9 +60,24 @@ class MyBoardView(View):
     template_name = 'my_whiteboards.html'
 
     def get(self, request):
-        tables = list(ExcalidrawRoom.objects.filter(
-            room_created_by=request.user, archived_at__isnull=True
-        ).prefetch_related('boards', 'users_that_can_draw').order_by('-last_update'))
+        tables = ExcalidrawRoom.objects.filter(room_created_by=request.user, archived_at__isnull=True)
+
+        # opcjonalny filtr ?group=<uuid> - tylko tablice z jednej z wlasnych grup
+        selected_group = None
+        group_param = request.GET.get('group')
+        if group_param:
+            try:
+                group_id = uuid.UUID(group_param)
+            except ValueError:
+                group_id = None
+            selected_group = BoardGroups.objects.filter(
+                group_id=group_id, owner=request.user, archived_at__isnull=True).first() if group_id else None
+            if selected_group is None:
+                messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+                return redirect('my_board_groups')
+            tables = tables.filter(boards=selected_group)
+
+        tables = list(tables.distinct().prefetch_related('boards', 'users_that_can_draw').order_by('-last_update'))
         groups = BoardGroups.objects.filter(owner=request.user).prefetch_related('users')
 
         # osoby, ktorym mozna dac uprawnienie do rysowania: uczniowie z grup nauczyciela
@@ -82,7 +97,8 @@ class MyBoardView(View):
             candidates.values(), key=lambda u: ((u.get_full_name() or u.username).lower(), u.username))
 
         return render(request, self.template_name, {
-            'tables': tables, 'groups': groups, 'draw_candidates': draw_candidates})
+            'tables': tables, 'groups': groups, 'draw_candidates': draw_candidates,
+            'selected_group': selected_group})
 
     def post(self, request):
         if request.POST.get('_method') == 'DELETE':
