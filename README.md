@@ -30,9 +30,9 @@ Zobacz sekcję [Instalacja i uruchomienie lokalne](docs/03_instalacja_i_uruchomi
 
 ## Integracja z Claude (MCP)
 
-INFOBoard ma serwer MCP, dzięki któremu Claude może tworzyć i czytać tablice, rysować na nich na żywo i zarządzać grupami, zawsze w granicach uprawnień użytkownika.
+INFOBoard ma serwer MCP, dzięki któremu Claude może tworzyć i czytać tablice, rysować na nich na żywo i zarządzać grupami, zawsze w granicach uprawnień użytkownika. Uczniowie mogą przez Claude tylko odczytywać tablice swoich grup.
 
-1. W panelu otwórz **Integracje** → **Nowy token** i skopiuj token (pokazywany raz).
+1. Kliknij swoje konto w lewym dolnym rogu panelu → **Integracje** → **Nowy token**. W oknie tokenu skopiujesz gotowe polecenie (do okna wrócisz, klikając token na liście).
 2. Podłącz serwer:
    - **Claude Code:**
      ```bash

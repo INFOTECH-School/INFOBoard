@@ -86,12 +86,20 @@ def parse_uuid(value: str) -> Optional[uuid.UUID]:
 
 
 def get_room(user, board_id: str, need: str = ACCESS_VIEW):
-    """Tablica z dostepem; obca albo nieistniejaca -> 404, za malo uprawnien -> 403."""
+    """
+    Tablica z dostepem; obca albo nieistniejaca -> 404, za malo uprawnien -> 403.
+
+    Uczniowie przez API agentow tylko czytaja: zmiany na tablicach (rysowanie, zmazywanie)
+    sa zarezerwowane dla nauczycieli, nawet jesli uczen ma prawo rysowania w przegladarce.
+    """
     pk = parse_uuid(board_id)
     room = ExcalidrawRoom.objects.filter(room_name=pk).first() if pk else None
     access = room_access_level(user, room) if room else None
     if access is None:
         raise HttpError(404, 'Nie znaleziono tablicy.')
+    if need == ACCESS_EDIT and not is_teacher(user):
+        raise HttpError(403, 'Uczniowie mogą przez integrację tylko odczytywać tablice. '
+                             'Rysować możesz bezpośrednio w przeglądarce.')
     if need == ACCESS_EDIT and access != ACCESS_EDIT:
         raise HttpError(403, 'Nie masz prawa rysować na tej tablicy.')
     return room, access
@@ -118,7 +126,13 @@ def board_url(request, room: ExcalidrawRoom) -> str:
 
 
 def board_summary(request, room: ExcalidrawRoom, access: str) -> dict:
+    # dostep przez integracje: uczniowie tylko czytaja (patrz get_room)
+    extra = {}
+    if access == ACCESS_EDIT and not is_teacher(request.user):
+        access = ACCESS_VIEW
+        extra['can_draw_in_browser'] = True
     return {
+        **extra,
         'id': str(room.room_name),
         'name': room.user_room_name,
         'access': access,
@@ -314,7 +328,8 @@ def get_group(request, group_id: str):
     for room in group.boards.filter(archived_at__isnull=True).order_by('user_room_name'):
         access = room_access_level(user, room)
         if access:
-            boards.append({'id': str(room.room_name), 'name': room.user_room_name, 'access': access})
+            boards.append({'id': str(room.room_name), 'name': room.user_room_name,
+                           'access': access if is_teacher(user) else ACCESS_VIEW})
     data = {**group_summary(group, owner_view), 'boards': boards}
     if owner_view:
         drawable = {}

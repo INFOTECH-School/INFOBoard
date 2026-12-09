@@ -1,16 +1,21 @@
 """
 Osobiste tokeny API, ktorymi agenci (np. Claude przez MCP) dzialaja w imieniu uzytkownika.
 
-Format tokenu: ``ib_<prefiks 8 znakow>_<sekret>``. W bazie trzymamy tylko prefiks (do pokazania
-uzytkownikowi) i SHA-256 calego tokenu. Token ma 256 bitow losowosci, wiec skrot bez soli
-jest bezpieczny i pozwala wyszukiwac token po indeksie.
+Format tokenu: ``ib_<prefiks 8 znakow>_<sekret>``. W bazie trzymamy:
+- SHA-256 calego tokenu (do uwierzytelniania; token ma 256 bitow losowosci, wiec skrot bez soli
+  jest bezpieczny i pozwala wyszukiwac po indeksie),
+- token zaszyfrowany kluczem wyprowadzonym z SECRET_KEY (Fernet), zeby wlasciciel mogl go
+  ponownie skopiowac w ustawieniach konta. Sam wyciek bazy nie ujawnia tokenow.
+Uniewaznienie usuwa token z bazy.
 """
+import base64
 import hashlib
 import secrets
 import string
 from datetime import timedelta
 from typing import Optional, Tuple
 
+from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -28,6 +33,11 @@ def hash_token(raw: str) -> str:
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
 
 
+def _fernet() -> Fernet:
+    key = hashlib.sha256(b'infoboard-agent-tokens:' + settings.SECRET_KEY.encode('utf-8')).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
 class AgentToken(models.Model):
     MAX_ACTIVE_PER_USER = 10
 
@@ -35,9 +45,9 @@ class AgentToken(models.Model):
     name = models.CharField('nazwa', max_length=60)
     prefix = models.CharField(max_length=8, editable=False)
     token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    token_encrypted = models.TextField(blank=True, default='', editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
-    revoked_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at']
@@ -51,13 +61,9 @@ class AgentToken(models.Model):
     def display_prefix(self) -> str:
         return f'{TOKEN_PREFIX}{self.prefix}'
 
-    @property
-    def is_active(self) -> bool:
-        return self.revoked_at is None
-
     @classmethod
     def active_for(cls, user):
-        return cls.objects.filter(user=user, revoked_at__isnull=True)
+        return cls.objects.filter(user=user)
 
     @classmethod
     def issue(cls, user, name: str) -> Tuple['AgentToken', str]:
@@ -71,7 +77,8 @@ class AgentToken(models.Model):
         prefix = ''.join(secrets.choice(PREFIX_ALPHABET) for _ in range(8))
         raw = f'{TOKEN_PREFIX}{prefix}_{secrets.token_urlsafe(32)}'
         token = cls.objects.create(user=user, name=name.strip()[:60] or 'Token', prefix=prefix,
-                                   token_hash=hash_token(raw))
+                                   token_hash=hash_token(raw),
+                                   token_encrypted=_fernet().encrypt(raw.encode('utf-8')).decode('ascii'))
         return token, raw
 
     @classmethod
@@ -80,7 +87,7 @@ class AgentToken(models.Model):
         if not raw or not raw.startswith(TOKEN_PREFIX):
             return None
         token = cls.objects.select_related('user').filter(
-            token_hash=hash_token(raw), revoked_at__isnull=True, user__is_active=True).first()
+            token_hash=hash_token(raw), user__is_active=True).first()
         if token is not None:
             token.touch()
         return token
@@ -91,7 +98,21 @@ class AgentToken(models.Model):
             self.last_used_at = now
             AgentToken.objects.filter(pk=self.pk).update(last_used_at=now)
 
+    def reveal(self) -> Optional[str]:
+        """Pelna wartosc tokenu (dla wlasciciela) albo None, jesli nie da sie jej odczytac
+        (token sprzed szyfrowania albo zmieniony SECRET_KEY)."""
+        if not self.token_encrypted:
+            return None
+        try:
+            raw = _fernet().decrypt(self.token_encrypted.encode('ascii')).decode('utf-8')
+        except InvalidToken:
+            return None
+        return raw if hash_token(raw) == self.token_hash else None
+
+    def rename(self, name: str):
+        self.name = name.strip()[:60] or self.name
+        self.save(update_fields=['name'])
+
     def revoke(self):
-        if self.revoked_at is None:
-            self.revoked_at = timezone.now()
-            self.save(update_fields=['revoked_at'])
+        """Uniewaznienie = trwale usuniecie tokenu."""
+        self.delete()

@@ -1,6 +1,6 @@
 {% load static ui %}
 <!DOCTYPE html>
-<html lang="pl" data-theme="light">
+<html lang="pl" data-theme="{{ UI_THEME|default:'light' }}" data-accent="{{ UI_ACCENT|default:'blue' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -45,20 +45,21 @@
       {% endif %}
 
       <div class="ib-sidenav__foot">
-        <a class="ui-sidenav__item" href="{% url 'integrations' %}" {% if url_name == 'integrations' %}aria-current="page"{% endif %}>{% icon "link" %}Integracje</a>
         {% if request.user.is_staff %}
           <a class="ui-sidenav__item" href="{% url 'admin:index' %}">{% icon "settings" %}Administracja</a>
         {% endif %}
-        <div class="ui-userchip">
-          <span class="ui-avatar" aria-hidden="true">
-            {% if request.user.profile_image and request.user.profile_image.url != '/media/profile_images/default.png' %}
-              <img src="{{ request.user.profile_image.url }}" alt="">
-            {% else %}{{ request.user|initials }}{% endif %}
-          </span>
-          <span class="ui-userchip__txt">
-            <span class="ui-userchip__name">{% firstof request.user.get_full_name request.user.username %}</span>
-            <span class="ui-userchip__sub">{{ request.user.username }}</span>
-          </span>
+        <div class="ui-userchip ib-userchip">
+          <a class="ib-userchip__link" href="{% url 'settings' %}" {% if url_name == 'settings' %}aria-current="page"{% endif %} title="Ustawienia konta">
+            <span class="ui-avatar" aria-hidden="true">
+              {% if request.user.profile_image and request.user.profile_image.url != '/media/profile_images/default.png' %}
+                <img src="{{ request.user.profile_image.url }}" alt="">
+              {% else %}{{ request.user|initials }}{% endif %}
+            </span>
+            <span class="ui-userchip__txt">
+              <span class="ui-userchip__name">{% firstof request.user.get_full_name request.user.username %}</span>
+              <span class="ui-userchip__sub">Ustawienia konta</span>
+            </span>
+          </a>
           <form method="post" action="{% url 'admin:logout' %}" style="margin-left:auto">
             {% csrf_token %}
             <button class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" type="submit" title="Wyloguj się">{% icon "logout" label="Wyloguj się" %}</button>
@@ -73,7 +74,7 @@
       <header class="ib-topbar">
         <button class="ui-iconbtn ui-iconbtn--lg ui-iconbtn--plain" type="button" data-nav-toggle aria-controls="sidenav" aria-expanded="false">{% icon "menu" label="Menu" %}</button>
         <a class="ui-wordmark" href="{% url 'index' %}">INFO<b>Board</b></a>
-        <span class="ui-avatar" aria-hidden="true">{{ request.user|initials }}</span>
+        <a class="ui-avatar" href="{% url 'settings' %}" title="Ustawienia konta" aria-label="Ustawienia konta" style="text-decoration:none">{{ request.user|initials }}</a>
       </header>
 
       <main class="ib-content" id="main">

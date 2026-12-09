@@ -582,40 +582,63 @@ def manage_group_users(request):
 
 
 @method_decorator(login_required, name='dispatch')
-class IntegrationsView(View):
-    """Osobiste tokeny API dla agentow (MCP). Pelna wartosc tokenu pokazujemy tylko raz."""
-    template_name = 'integrations.html'
-
-    def context(self, request, **extra):
-        return {
-            'tokens': AgentToken.objects.filter(user=request.user),
-            'active_count': AgentToken.active_for(request.user).count(),
-            'max_tokens': AgentToken.MAX_ACTIVE_PER_USER,
-            'mcp_url': settings.MCP_PUBLIC_URL or request.build_absolute_uri('/mcp'),
-            **extra,
-        }
+class SettingsView(View):
+    """
+    Ustawienia konta: wyglad (motyw, kolor przewodni - zapisywane w ciasteczkach przez JS)
+    oraz integracje z AI (osobiste tokeny API dla serwera MCP).
+    """
+    template_name = 'settings.html'
 
     def get(self, request):
-        return render(request, self.template_name, self.context(request))
+        return render(request, self.template_name, {
+            'tokens': AgentToken.objects.filter(user=request.user),
+            'max_tokens': AgentToken.MAX_ACTIVE_PER_USER,
+            'open_token': request.GET.get('token', ''),
+        })
 
     def post(self, request):
-        if request.POST.get('_method') == 'REVOKE':
+        action = request.POST.get('_method', 'CREATE')
+        if action in ('RENAME', 'REVOKE'):
             token = AgentToken.objects.filter(pk=request.POST.get('token_id'), user=request.user).first()
             if token is None:
                 messages.add_message(request, 35, _("Nie znaleziono tokenu."), 'danger')
-            else:
+            elif action == 'REVOKE':
                 token.revoke()
-                messages.success(request, _("Token został unieważniony."))
-            return redirect('integrations')
+                messages.success(request, _("Token został unieważniony i usunięty."))
+            elif (request.POST.get('name') or '').strip():
+                token.rename(request.POST['name'])
+                messages.success(request, _("Zmieniono nazwę tokenu."))
+            return redirect(reverse('settings') + '#integracje')
 
         name = (request.POST.get('name') or '').strip()
         if not name:
             messages.add_message(request, 35, _("Podaj nazwę tokenu."), 'danger')
-            return redirect('integrations')
+            return redirect(reverse('settings') + '#integracje')
         try:
-            token, raw = AgentToken.issue(request.user, name)
+            token, _raw = AgentToken.issue(request.user, name)
         except TokenLimitExceeded:
             messages.add_message(request, 35, _("Masz już maksymalną liczbę tokenów. Unieważnij nieużywany token."), 'danger')
-            return redirect('integrations')
-        # token pokazujemy w odpowiedzi na POST (bez przekierowania), zeby nigdzie go nie zapisywac
-        return render(request, self.template_name, self.context(request, new_token=raw, new_token_obj=token))
+            return redirect(reverse('settings') + '#integracje')
+        # po utworzeniu od razu otwieramy okno tokenu (wartosc pobiera JS z endpointu reveal)
+        return redirect(f"{reverse('settings')}?token={token.pk}#integracje")
+
+
+@login_required
+def reveal_token(request, token_id):
+    """Pelna wartosc tokenu i gotowe konfiguracje - tylko dla wlasciciela."""
+    token = get_object_or_404(AgentToken, pk=token_id, user=request.user)
+    raw = token.reveal()
+    mcp_url = settings.MCP_PUBLIC_URL or request.build_absolute_uri('/mcp')
+    response = JsonResponse({
+        'id': token.pk,
+        'name': token.name,
+        'prefix': token.display_prefix,
+        'token': raw,
+        'mcp_url': mcp_url,
+    })
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+def integrations_redirect(request):
+    return redirect(reverse('settings') + '#integracje')
