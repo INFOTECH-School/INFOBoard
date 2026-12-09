@@ -118,50 +118,73 @@ class MyBoardView(View):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         # Create the board; get_or_create returns a tuple (instance, created)
-        __, created = ExcalidrawRoom.objects.get_or_create(
+        room, created = ExcalidrawRoom.objects.get_or_create(
             user_room_name=room_name,
             room_created_by=request.user
         )
         if not created:
             messages.error(request, _("Nazwa tablicy została już użyta!"))
+            return redirect(self.back(request))
+
+        # tablica tworzona w widoku grupy trafia od razu do tej grupy
+        group = self.current_group(request)
+        if group is not None:
+            group.boards.add(room)
+            messages.success(request, _('Utworzono tablicę w grupie %(group)s.') % {
+                'group': f'{group.class_name} {group.class_year}'})
         else:
             messages.success(request, _('Pomyślnie utworzono tablicę!'))
-        return redirect('my')
+        return redirect(self.back(request))
+
+    @staticmethod
+    def current_group(request):
+        """Wlasna, niezarchiwizowana grupa z pola ``in_group`` formularza (widok tablic grupy)."""
+        try:
+            group_id = uuid.UUID(request.POST.get('in_group') or '')
+        except ValueError:
+            return None
+        return BoardGroups.objects.filter(
+            group_id=group_id, owner=request.user, archived_at__isnull=True).first()
+
+    def back(self, request):
+        """Powrot do listy tablic - do widoku grupy, jesli akcja byla wykonana w nim."""
+        group = self.current_group(request)
+        return f"{reverse('my')}?group={group.group_id}" if group else reverse('my')
 
     def delete(self, request):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.delete()
         messages.success(request, _("Pomyślnie usunięto tablicę!"))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def archive(self, request):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.archive()
         messages.success(request, _("Tablica została zarchiwizowana."))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def put(self, request):
         room_name = request.POST.get('room_name')
@@ -169,18 +192,18 @@ class MyBoardView(View):
 
         if not room_name or not new_room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.user_room_name = new_room_name
         room.save()
         messages.success(request, _("Pomyślnie zmieniono nazwę tablicy!"))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def patch(self, request):
         try:
@@ -191,10 +214,10 @@ class MyBoardView(View):
             board.users_that_can_draw.set(checked_users)
             board.save()
             messages.success(request, _("Pomyślnie przypisano uprawnienia do pisania!"))
-            return redirect('my')
+            return redirect(self.back(request))
         except Exception as e:
             messages.warning(request, _(f"Wystąpił błąd przy przypisywaniu uprawnień. Błąd: {e}"))
-            return redirect('my')
+            return redirect(self.back(request))
 @login_required
 def shared_board(request):
     accessible_boards = ExcalidrawRoom.objects.filter(

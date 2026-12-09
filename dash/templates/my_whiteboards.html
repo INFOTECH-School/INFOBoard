@@ -67,8 +67,9 @@
   <div class="ui-card ui-empty">
     <span class="ui-empty__glyph">{% icon "board" %}</span>
     <p class="ui-empty__title">Ta grupa nie ma jeszcze tablic</p>
-    <p class="ui-empty__text">Przypisz tablice w „Moje grupy” → menu grupy → „Tablice w grupie” albo udostępnij tablicę z jej menu.</p>
+    <p class="ui-empty__text">Utwórz tablicę od razu w tej grupie albo przypisz istniejącą w „Moje grupy” → menu grupy → „Tablice w grupie”.</p>
     <div class="ui-empty__action">
+      <button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-modal-open="#nowaTablicaModal">{% icon "plus" %}Nowa tablica</button>
       <a class="ui-btn ui-btn--secondary ui-btn--md" href="{% url 'my_board_groups' %}">{% icon "users" %}Moje grupy</a>
     </div>
   </div>
@@ -88,8 +89,9 @@
   <dialog class="ui-modal" id="nowaTablicaModal" aria-labelledby="nowaTablicaModalLabel">
     <form method="POST" action="{% url 'my' %}">
       {% csrf_token %}
+      {% if selected_group %}<input type="hidden" name="in_group" value="{{ selected_group.group_id }}">{% endif %}
       <div class="ui-modal__head">
-        <h2 class="ui-modal__title" id="nowaTablicaModalLabel">Nowa tablica</h2>
+        <h2 class="ui-modal__title" id="nowaTablicaModalLabel">Nowa tablica{% if selected_group %} w grupie {{ selected_group.class_name }} {{ selected_group.class_year }}{% endif %}</h2>
         <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
       <div class="ui-modal__body">
@@ -109,6 +111,7 @@
   <dialog class="ui-modal" id="deleteBoardModal" aria-labelledby="deleteBoardModalLabel">
     <form method="POST" action="{% url 'my' %}">
       {% csrf_token %}
+      {% if selected_group %}<input type="hidden" name="in_group" value="{{ selected_group.group_id }}">{% endif %}
       <input type="hidden" name="room_name" id="modalBoardId" value="">
       <input type="hidden" name="_method" value="DELETE">
       <div class="ui-modal__head">
@@ -129,6 +132,7 @@
   <dialog class="ui-modal" id="archiveBoardModal" aria-labelledby="archiveBoardModalLabel">
     <form method="POST" action="{% url 'my' %}">
       {% csrf_token %}
+      {% if selected_group %}<input type="hidden" name="in_group" value="{{ selected_group.group_id }}">{% endif %}
       <input type="hidden" name="room_name" id="archiveModalBoardId" value="">
       <input type="hidden" name="_method" value="ARCHIVE">
       <div class="ui-modal__head">
@@ -148,6 +152,7 @@
   <dialog class="ui-modal" id="renameBoardModal" aria-labelledby="renameBoardModalLabel">
     <form method="POST" action="{% url 'my' %}">
       {% csrf_token %}
+      {% if selected_group %}<input type="hidden" name="in_group" value="{{ selected_group.group_id }}">{% endif %}
       <input type="hidden" name="room_name" id="renameBoardId" value="">
       <input type="hidden" name="_method" value="PUT">
       <div class="ui-modal__head">
@@ -171,6 +176,7 @@
   <dialog class="ui-modal" id="addWritingUsersBoardModal" aria-labelledby="addWritingUsersLabel">
     <form id="beloved_users_form" method="POST" action="{% url 'my' %}">
       {% csrf_token %}
+      {% if selected_group %}<input type="hidden" name="in_group" value="{{ selected_group.group_id }}">{% endif %}
       <input type="hidden" name="_method" value="PATCH">
       <input type="hidden" name="board_id" id="addWritingUsersBoardModalBoardId" value="">
       <div class="ui-modal__head">

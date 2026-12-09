@@ -195,3 +195,39 @@ class AssetVersionTests(TestCase):
         self.client.force_login(user)
         html = self.client.get(reverse('settings')).content.decode()
         self.assertEqual(len(re.findall(r'infoboard/(?:tokens|components)\.css\?v=|infoboard/panel\.js\?v=', html)), 3)
+
+
+class CreateBoardInGroupTests(TestCase):
+    def setUp(self):
+        self.teacher = CustomUser.objects.create_user('n', password='x', is_creator=True)
+        self.other = CustomUser.objects.create_user('inny', password='x', is_creator=True)
+        self.group = BoardGroups.objects.create(class_name='1A', class_year=2026, owner=self.teacher)
+        self.client.force_login(self.teacher)
+
+    def test_new_board_in_group_view_is_added_to_group(self):
+        resp = self.client.post(reverse('my'), {'room_name': 'Lekcja w grupie', 'in_group': str(self.group.group_id)})
+        self.assertRedirects(resp, f"{reverse('my')}?group={self.group.group_id}", fetch_redirect_response=False)
+        room = ExcalidrawRoom.objects.get(user_room_name='Lekcja w grupie')
+        self.assertIn(room, self.group.boards.all())
+
+    def test_new_board_without_group_is_not_assigned(self):
+        resp = self.client.post(reverse('my'), {'room_name': 'Zwykla tablica'})
+        self.assertRedirects(resp, reverse('my'), fetch_redirect_response=False)
+        self.assertFalse(ExcalidrawRoom.objects.get(user_room_name='Zwykla tablica').boards.exists())
+
+    def test_someone_elses_group_is_ignored(self):
+        foreign = BoardGroups.objects.create(class_name='2B', owner=self.other)
+        self.client.post(reverse('my'), {'room_name': 'Proba cudzej', 'in_group': str(foreign.group_id)})
+        self.assertFalse(foreign.boards.exists())
+
+    def test_actions_in_group_view_return_to_group(self):
+        room = ExcalidrawRoom.objects.create(user_room_name='Do zmiany', room_created_by=self.teacher)
+        self.group.boards.add(room)
+        resp = self.client.post(reverse('my'), {'_method': 'PUT', 'room_name': str(room.room_name),
+                                                'new_room_name': 'Po zmianie', 'in_group': str(self.group.group_id)})
+        self.assertRedirects(resp, f"{reverse('my')}?group={self.group.group_id}", fetch_redirect_response=False)
+
+    def test_group_view_form_carries_group(self):
+        html = self.client.get(reverse('my') + f'?group={self.group.group_id}').content.decode()
+        self.assertIn(f'name="in_group" value="{self.group.group_id}"', html)
+        self.assertIn('Nowa tablica w grupie 1A', html)
