@@ -4,7 +4,12 @@ Tagi szablonow panelu INFOBoard.
 ``{% icon "nazwa" %}`` wstawia ikone SVG (siatka 16, obrys 1.5, kolor z ``currentColor``).
 Ikona bez tekstu obok wymaga etykiety: ``{% icon "more" label="Akcje" %}``.
 """
+import hashlib
+from functools import lru_cache
+
 from django import template
+from django.contrib.staticfiles import finders
+from django.templatetags.static import static
 from django.utils.html import format_html
 
 register = template.Library()
@@ -84,3 +89,23 @@ def message_variant(tags):
     if 'success' in tags:
         return 'success'
     return 'info'
+
+
+@register.simple_tag
+def asset(path):
+    """
+    Adres pliku statycznego z wersja z zawartosci (``?v=<hash>``), zeby przegladarka
+    po zmianie pliku pobrala nowa wersje zamiast uzywac starej z pamieci podrecznej.
+    """
+    return _asset_url(path)
+
+
+@lru_cache(maxsize=64)
+def _asset_url(path):
+    url = static(path)
+    found = finders.find(path)
+    if not found:
+        return url
+    with open(found, 'rb') as f:
+        version = hashlib.sha256(f.read()).hexdigest()[:10]
+    return f'{url}?v={version}'

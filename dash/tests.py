@@ -184,3 +184,14 @@ class SettingsViewTests(TestCase):
         self.client.cookies['ib_theme'] = '"><script>'
         html = self.client.get(reverse('settings')).content.decode()
         self.assertIn('data-theme="light"', html)
+
+
+class AssetVersionTests(TestCase):
+    def test_css_and_js_have_content_version(self):
+        import re
+        html = self.client.get(reverse('custom_login')).content.decode()
+        self.assertRegex(html, r'infoboard/tokens\.css\?v=[0-9a-f]{10}')
+        user = CustomUser.objects.create_user('n', password='x', is_creator=True)
+        self.client.force_login(user)
+        html = self.client.get(reverse('settings')).content.decode()
+        self.assertEqual(len(re.findall(r'infoboard/(?:tokens|components)\.css\?v=|infoboard/panel\.js\?v=', html)), 3)

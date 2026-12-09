@@ -1,4 +1,4 @@
-{% load static %}
+{% load static ui %}
 <!DOCTYPE html>
 <html lang="pl" data-theme="{{ UI_THEME|default:'light' }}" data-accent="{{ UI_ACCENT|default:'blue' }}">
 <head>
@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Nie znaleziono strony · INFOBoard</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="{% static 'infoboard/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'infoboard/components.css' %}">
+  <link rel="stylesheet" href="{% asset 'infoboard/tokens.css' %}">
+  <link rel="stylesheet" href="{% asset 'infoboard/components.css' %}">
 </head>
 <body>
   <main class="ib-auth">
