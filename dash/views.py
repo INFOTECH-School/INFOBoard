@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login
 from django.contrib.auth.decorators import login_required
@@ -13,6 +14,7 @@ from django.utils.translation import gettext as _
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 
+from agents.models import AgentToken, TokenLimitExceeded
 from collab.models import ExcalidrawRoom, BoardGroups, CustomUser
 from collab.utils import get_or_create_room
 from draw.utils import validate_room_name
@@ -577,3 +579,43 @@ def manage_group_users(request):
     else:
         messages.error(request, _("Nieprawidłowa metoda żądania."))
         return redirect('my_board_groups')
+
+
+@method_decorator(login_required, name='dispatch')
+class IntegrationsView(View):
+    """Osobiste tokeny API dla agentow (MCP). Pelna wartosc tokenu pokazujemy tylko raz."""
+    template_name = 'integrations.html'
+
+    def context(self, request, **extra):
+        return {
+            'tokens': AgentToken.objects.filter(user=request.user),
+            'active_count': AgentToken.active_for(request.user).count(),
+            'max_tokens': AgentToken.MAX_ACTIVE_PER_USER,
+            'mcp_url': settings.MCP_PUBLIC_URL or request.build_absolute_uri('/mcp'),
+            **extra,
+        }
+
+    def get(self, request):
+        return render(request, self.template_name, self.context(request))
+
+    def post(self, request):
+        if request.POST.get('_method') == 'REVOKE':
+            token = AgentToken.objects.filter(pk=request.POST.get('token_id'), user=request.user).first()
+            if token is None:
+                messages.add_message(request, 35, _("Nie znaleziono tokenu."), 'danger')
+            else:
+                token.revoke()
+                messages.success(request, _("Token został unieważniony."))
+            return redirect('integrations')
+
+        name = (request.POST.get('name') or '').strip()
+        if not name:
+            messages.add_message(request, 35, _("Podaj nazwę tokenu."), 'danger')
+            return redirect('integrations')
+        try:
+            token, raw = AgentToken.issue(request.user, name)
+        except TokenLimitExceeded:
+            messages.add_message(request, 35, _("Masz już maksymalną liczbę tokenów. Unieważnij nieużywany token."), 'danger')
+            return redirect('integrations')
+        # token pokazujemy w odpowiedzi na POST (bez przekierowania), zeby nigdzie go nie zapisywac
+        return render(request, self.template_name, self.context(request, new_token=raw, new_token_obj=token))

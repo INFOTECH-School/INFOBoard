@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'channels',
     'collab',
     'dash',
+    'agents',
     'social_django',
     'corsheaders',
 ]
@@ -218,6 +219,10 @@ SAVE_ROOM_MAX_WAIT_MSEC = 15_000
 # Do tego czasu zostaja jako "nagrobki", zeby inni uczestnicy mogli zsynchronizowac usuniecie.
 # Bez tego kazda zmazana kreska zostaje w tablicy na zawsze i zapycha pamiec przegladarki.
 DELETED_ELEMENTS_TTL_MSEC = int(env.get('HC_DELETED_ELEMENTS_TTL_MSEC', 24 * 60 * 60 * 1000))
+
+# publiczny adres serwera MCP pokazywany w zakladce "Integracje";
+# pusty = <adres strony>/mcp
+MCP_PUBLIC_URL = env.get('HC_MCP_PUBLIC_URL', '')
 
 # how many groups there are allowd in a group assignment
 MAX_GROUPS = 50

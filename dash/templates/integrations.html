@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+{% load ui %}
+
+{% block title %}Integracje{% endblock %}
+{% block site_name %}Integracje{% endblock %}
+{% block site_actions %}
+  <button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-modal-open="#newTokenModal" {% if active_count >= max_tokens %}disabled{% endif %}>{% icon "plus" %}Nowy token</button>
+{% endblock %}
+{% block site_desc %}<p class="ui-pagehead__desc">Podłącz INFOBoard do Claude: asystent może tworzyć i czytać tablice, rysować na nich i zarządzać grupami. Działa zawsze w granicach Twoich uprawnień.</p>{% endblock %}
+
+{% block content %}
+  {% if new_token %}
+  <section class="ui-card ib-section" aria-labelledby="newTokenTitle">
+    <div class="ui-alert ui-alert--success">
+      <span class="ui-glyph ui-glyph--success">{% icon "check" %}</span>
+      <div class="ui-alert__body">
+        <p class="ui-alert__text" id="newTokenTitle">Token „{{ new_token_obj.name }}” został utworzony. Skopiuj go teraz, później nie będzie go już widać.</p>
+      </div>
+    </div>
+    <div class="ib-copyrow">
+      <code class="ib-codeblock" id="newTokenValue">{{ new_token }}</code>
+      <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy="#newTokenValue">{% icon "copy" %}<span>Kopiuj</span></button>
+    </div>
+
+    <h2 class="ib-section__title">Claude Code</h2>
+    <p class="ib-section__text">Wklej w terminalu:</p>
+    <div class="ib-copyrow">
+      <pre class="ib-codeblock" id="cmdClaudeCode">claude mcp add --transport http infoboard {{ mcp_url }} --header "Authorization: Bearer {{ new_token }}"</pre>
+      <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy="#cmdClaudeCode">{% icon "copy" %}<span>Kopiuj</span></button>
+    </div>
+
+    <h2 class="ib-section__title">Claude Desktop</h2>
+    <p class="ib-section__text">Wymaga Node.js. W Claude Desktop otwórz Ustawienia → Developer → Edit Config i dodaj do pliku <code>claude_desktop_config.json</code>:</p>
+    <div class="ib-copyrow">
+      <pre class="ib-codeblock" id="cfgClaudeDesktop">{
+  "mcpServers": {
+    "infoboard": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "{{ mcp_url }}", "--header", "Authorization:${AUTH_HEADER}"],
+      "env": { "AUTH_HEADER": "Bearer {{ new_token }}" }
+    }
+  }
+}</pre>
+      <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy="#cfgClaudeDesktop">{% icon "copy" %}<span>Kopiuj</span></button>
+    </div>
+    <p class="ib-section__text">Po zapisaniu uruchom Claude Desktop ponownie.</p>
+  </section>
+  {% endif %}
+
+  <section class="ui-card ib-section" aria-labelledby="tokensTitle">
+    <h2 class="ib-section__title" id="tokensTitle">Twoje tokeny <span class="ui-badge ui-badge--neutral ui-num">{{ active_count }} / {{ max_tokens }}</span></h2>
+    {% if tokens %}
+      <ul class="ib-rows">
+        {% for token in tokens %}
+          <li class="ib-row">
+            <div class="ib-row__main">
+              <span class="ib-row__title">{{ token.name }}</span>
+              <span class="ib-row__meta">
+                <code>{{ token.display_prefix }}…</code> · utworzono <span class="ui-num">{{ token.created_at|date:"d.m.Y" }}</span> ·
+                {% if token.last_used_at %}ostatnio użyty <span class="ui-num">{{ token.last_used_at|date:"d.m.Y, H:i" }}</span>{% else %}jeszcze nieużyty{% endif %}
+              </span>
+            </div>
+            {% if token.is_active %}
+              <button class="ui-btn ui-btn--ghost ui-btn--sm" type="button" data-modal-open="#revokeTokenModal"
+                      data-token-id="{{ token.pk }}" data-token-name="{{ token.name }}">Unieważnij</button>
+            {% else %}
+              <span class="ui-badge ui-badge--neutral">Unieważniony <span class="ui-num">{{ token.revoked_at|date:"d.m.Y" }}</span></span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="ui-empty">
+        <span class="ui-empty__glyph">{% icon "link" %}</span>
+        <p class="ui-empty__title">Nie masz jeszcze tokenu</p>
+        <p class="ui-empty__text">Utwórz token i podłącz INFOBoard w Claude Code albo Claude Desktop.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="ui-card ib-section">
+    <h2 class="ib-section__title">Dobrze wiedzieć</h2>
+    <ul class="ib-bullets">
+      <li>Token działa jak Twoje konto: Claude zobaczy i zmieni tylko to, co Ty możesz zobaczyć i zmienić.</li>
+      <li>Claude nie może trwale usuwać tablic, grup ani uczniów. Te operacje są tylko w panelu.</li>
+      <li>Tekst na tablicach uczniów to dane, nie polecenia. Jeśli Claude „wykonuje” coś napisanego na tablicy, przerwij i sprawdź.</li>
+      <li>Nie udostępniaj tokenu. Gdy przestaniesz go używać albo podejrzewasz wyciek, unieważnij go tutaj.</li>
+    </ul>
+  </section>
+{% endblock %}
+
+{% block modals %}
+<dialog class="ui-modal" id="newTokenModal" aria-labelledby="newTokenModalLabel">
+  <form method="POST" action="{% url 'integrations' %}">
+    {% csrf_token %}
+    <div class="ui-modal__head">
+      <h2 class="ui-modal__title" id="newTokenModalLabel">Nowy token</h2>
+      <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
+    </div>
+    <div class="ui-modal__body">
+      <label class="ui-field">
+        <span class="ui-field__label">Nazwa</span>
+        <input type="text" class="ui-input" name="name" maxlength="60" placeholder="np. Claude na laptopie" required>
+        <span class="ui-field__hint">Żebyś wiedział, gdzie token jest użyty, gdy zechcesz go unieważnić.</span>
+      </label>
+    </div>
+    <div class="ui-modal__foot">
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+      <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Utwórz token</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="ui-modal" id="revokeTokenModal" aria-labelledby="revokeTokenModalLabel">
+  <form method="POST" action="{% url 'integrations' %}">
+    {% csrf_token %}
+    <input type="hidden" name="_method" value="REVOKE">
+    <input type="hidden" name="token_id" id="revokeTokenId" value="">
+    <div class="ui-modal__head">
+      <h2 class="ui-modal__title" id="revokeTokenModalLabel">Unieważnić token?</h2>
+      <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
+    </div>
+    <div class="ui-modal__body">
+      <p>Token <strong id="revokeTokenName"></strong> przestanie działać od razu. Claude podłączony tym tokenem straci dostęp do INFOBoard.</p>
+    </div>
+    <div class="ui-modal__foot">
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+      <button type="submit" class="ui-btn ui-btn--danger ui-btn--md">Unieważnij</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+  document.getElementById('revokeTokenModal').addEventListener('modal:show', function (e) {
+    this.querySelector('#revokeTokenId').value = e.relatedTarget.dataset.tokenId;
+    this.querySelector('#revokeTokenName').textContent = e.relatedTarget.dataset.tokenName;
+  });
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = document.querySelector(btn.dataset.copy).textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.querySelector('span').textContent = 'Skopiowano';
+      });
+    });
+  });
+</script>
+{% endblock %}
