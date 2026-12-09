@@ -205,6 +205,25 @@ def dump_content(content: JSONType, force_compression=False) -> Tuple[bytes, boo
         return compressed, True
     return val_bytes, False
 
+def prune_deleted_elements(elements: List[dict], ttl_msec: int, now_msec: int) -> List[dict]:
+    """
+    Usuwa z listy elementy Excalidraw zmazane dawniej niz ``ttl_msec`` temu.
+
+    Zmazane elementy (``isDeleted``) sa potrzebne tylko chwilowo, zeby inni klienci mogli
+    zsynchronizowac usuniecie. Elementy bez pola ``updated`` traktujemy jako stare.
+    """
+    cutoff = now_msec - ttl_msec
+    return [
+        e for e in elements
+        if not e.get('isDeleted') or (e.get('updated') or 0) >= cutoff
+    ]
+
+
+def referenced_file_ids(elements: Iterable[dict]) -> set:
+    """ID plikow (obrazkow) uzywanych przez niezmazane elementy."""
+    return {e['fileId'] for e in elements if e.get('fileId') and not e.get('isDeleted')}
+
+
 class HasCompressionInformation(Protocol):
     compressed_size: int
     uncompressed_size: int

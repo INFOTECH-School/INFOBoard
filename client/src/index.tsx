@@ -1,14 +1,15 @@
 import "./polyfill";
 
-import React, {useCallback, useEffect} from "react"
+import React, {useCallback, useEffect, useMemo} from "react"
+import debounce from "lodash/debounce"
 import { render } from "react-dom"
 import { Excalidraw } from "@excalidraw/excalidraw"
-import {ExcalidrawImperativeAPI} from "@excalidraw/excalidraw/types/types";
+import {ExcalidrawImperativeAPI, ExcalidrawProps} from "@excalidraw/excalidraw/types/types";
 import { ConfigProps } from "./types"
 import { getJsonScript, noop } from "./utils"
 import { CollaborationCommunicator, ReplayCommunicator } from "./communication"
 import { useEventListener } from "./hooks/useEventListener"
-import { getInitialData, getInitialReplayData, useSaveState } from "./persistance/initial"
+import { getInitialData, getInitialReplayData, useSaveViewport } from "./persistance/initial"
 import ReconnectingWebSocket from "reconnectingwebsocket"
 import { saveLibrary, useLoadLibraries } from "./persistance/library"
 
@@ -43,6 +44,7 @@ window.addEventListener("resize", adjustFrameHeight)
 const defaultConfig: ConfigProps = {
   BROADCAST_RESOLUTION_THROTTLE_MSEC: 150,
   ELEMENT_UPDATES_BEFORE_FULL_RESYNC: 50,
+  DELETED_ELEMENTS_TTL_MSEC: 24 * 60 * 60 * 1000,
   IS_REPLAY_MODE: false,
   LANGUAGE_CODE: "en-US",
   // When you set the MAX_FILE_SIZE_B64, please be aware that
@@ -79,7 +81,19 @@ function IndexPage() {
     window.draw = draw
   }, [draw])
 
-  const saveStateToLocalStorage = config.IS_READONLY_MODE ? useCallback(noop, []) : useSaveState(draw, config.IS_READONLY_MODE)
+  // zapamietujemy ostatni widok (przesuniecie + zoom) tablicy, takze w trybie tylko do odczytu
+  const saveViewportNow = useSaveViewport(draw, config.ROOM_NAME)
+  const saveViewport = config.IS_REPLAY_MODE ? useCallback(noop, []) : saveViewportNow
+  const saveViewportSoon = useMemo(() => debounce(saveViewport, 1000), [saveViewport])
+  const saveStateToLocalStorage = useCallback(() => {
+    saveViewportSoon.cancel()
+    saveViewport()
+  }, [saveViewport, saveViewportSoon])
+
+  const onChange = useCallback<NonNullable<ExcalidrawProps["onChange"]>>((elements, appState, files) => {
+    communicator.broadcastElements(elements, appState, files)
+    saveViewportSoon(appState)
+  }, [saveViewportSoon])
 
   const saveToServerImmediately = config.IS_READONLY_MODE
     ? useCallback(noop, [])
@@ -100,7 +114,7 @@ function IndexPage() {
         excalidrawAPI={(api) => {draw.current = api}}
         initialData={initialData}
         onPointerUpdate={communicator.broadcastCursorMovement}
-        onChange={communicator.broadcastElements}
+        onChange={onChange}
         UIOptions={{
           canvasActions: {
             loadScene: !!config.USER_IS_STAFF,

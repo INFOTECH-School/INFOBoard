@@ -1,63 +1,64 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load ui %}
 
-{% block site_name %}Wspólne Tablice{% endblock %}
+{% block title %}{% if selected_group %}Tablice grupy {{ selected_group.class_name }}{% else %}Wspólne tablice{% endif %}{% endblock %}
+{% block crumbs %}
+  {% if selected_group %}
+    <nav class="ui-crumbs" aria-label="Okruszki"><a href="{% url 'shared_board_groups' %}">Wspólne grupy</a> / <span aria-current="page">{{ selected_group.class_name }} {{ selected_group.class_year }}</span></nav>
+  {% endif %}
+{% endblock %}
+{% block site_name %}{% if selected_group %}Tablice grupy {{ selected_group.class_name }} <span class="ui-num">{{ selected_group.class_year }}</span>{% else %}Wspólne tablice{% endif %}{% endblock %}
+{% block site_desc %}<p class="ui-pagehead__desc">{% if selected_group %}Tablice, które nauczyciel przypisał do tej grupy.{% else %}Tablice udostępnione Ci przez nauczycieli.{% endif %} Oznaczone „Możesz rysować” możesz edytować, pozostałe tylko oglądać.</p>{% endblock %}
+{% block site_actions %}
+  {% if selected_group %}
+    <a class="ui-btn ui-btn--secondary ui-btn--md" href="{% url 'shared' %}">{% icon "board" %}Wszystkie tablice</a>
+  {% endif %}
+{% endblock %}
+
 {% block content %}
-  <div id="cards" class="row" style="overflow-y: scroll;height: 70vh;">
-    {% if tables %}
-      {% for table in tables %}
-        <div class="col-md-6 col-xl-3 mb-4">
-          <div class="card shadow border-left-secondary py-2">
-            <div class="card-header d-flex justify-content-between align-items-center" style="background: transparent;">
-              <span class="text-primary fw-bold m-0 board-title">{% if table.can_user_draw %}<i style="color:darkgoldenrod" class="fas fa-edit" title="Możesz edytować tę tablicę!"></i>{% endif %} {{ table.board.user_room_name }}</span>
-            </div>
-            <div class="card-body" style="background: transparent;">
-              <div class="row g-0 align-items-center">
-                <div class="col me-2">
-                  <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                    <span class="d-lg-flex justify-content-lg-start">Edytowano: {{ table.board.last_update }}</span>
-                    <span class="d-lg-flex justify-content-lg-start">Utworzono: {{ table.board.created_at }}</span>
-                    <hr>
-                    {% for group in table.board.boards.all %}
-                      <span class="d-lg-flex justify-content-lg-start">Grupa: {{ group.class_name }} {{ group.class_year }}</span>
-                    {% endfor %}
-                    <span class="d-lg-flex justify-content-lg-start">Właściciel:&nbsp<b>{{ table.board.room_created_by.first_name }} {{ table.board.room_created_by.last_name }}</b></span>
-                  </div>
-                  <div class="text-dark fw-bold h5 mb-0">
-                    <hr>
-                    {% if table.can_user_draw %}
-                    <a href="{% url 'collab:room' table.board.room_name %}">
-                      <button class="btn btn-primary" type="button">Zobacz Tablice</button>
-                    </a>
-                    {% else %}
-                     <a href="{% url 'collab:room' table.board.room_name %}read-only">
-                      <button class="btn btn-primary" type="button">Zobacz Tablice</button>
-                    </a>
-                    {% endif %}
-                  </div>
-                </div>
-              </div>
+  {% if tables %}
+  <div class="ib-grid">
+    {% for table in tables %}
+      <article class="ui-card ib-tile">
+        <div class="ib-tile__top">
+          <div class="ib-tile__titles">
+            <h2 class="ib-tile__title">{{ table.board.user_room_name }}</h2>
+            <div class="ib-tile__chips">
+              {% if table.can_user_draw %}
+                <span class="ui-badge ui-badge--accent">{% icon "pencil" %}Możesz rysować</span>
+              {% else %}
+                <span class="ui-badge ui-badge--neutral">{% icon "lock" %}Tylko podgląd</span>
+              {% endif %}
+              {% if not selected_group %}
+                {% for group in table.board.boards.all %}
+                  <span class="ui-badge ui-badge--neutral">{{ group.class_name }} {{ group.class_year }}</span>
+                {% endfor %}
+              {% endif %}
             </div>
           </div>
         </div>
-      {% endfor %}
-    {% else %}
-      <div class="col-md-6 col-xl-3 mb-4">
-        <div class="card shadow border-left-danger py-2">
-          <div class="card-header d-flex justify-content-between align-items-center" style="background: transparent;">
-            <span class="text-primary fw-bold m-0">Brak tablic</span>
-          </div>
-          <div class="card-body" style="background: transparent;">
-            <div class="row g-0 align-items-center">
-              <div class="col me-2">
-                <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                  <span class="d-lg-flex justify-content-lg-start">Nie udostępniono ci żadnej tablicy</span>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div class="ib-tile__meta">
+          <span>Prowadzi <b>{% firstof table.board.room_created_by.get_full_name table.board.room_created_by.username %}</b></span>
+          <span>Edytowano <span class="ui-num">{{ table.board.last_update|date:"d.m.Y, H:i" }}</span></span>
         </div>
-      </div>
-    {% endif %}
+        <div class="ib-tile__foot">
+          {% if table.can_user_draw %}
+            <a class="ui-btn ui-btn--soft ui-btn--sm" href="{% url 'collab:room' table.board.room_name %}">{% icon "pencil" %}Otwórz tablicę</a>
+          {% else %}
+            <a class="ui-btn ui-btn--secondary ui-btn--sm" href="{% url 'collab:read-only-room' table.board.room_name %}">{% icon "board" %}Oglądaj tablicę</a>
+          {% endif %}
+        </div>
+      </article>
+    {% endfor %}
   </div>
+  {% else %}
+  <div class="ui-card ui-empty">
+    <span class="ui-empty__glyph">{% icon "share" %}</span>
+    <p class="ui-empty__title">{% if selected_group %}Ta grupa nie ma jeszcze tablic{% else %}Nikt nie udostępnił Ci jeszcze tablicy{% endif %}</p>
+    <p class="ui-empty__text">Tablice pojawią się tutaj, gdy nauczyciel przypisze je do Twojej grupy.</p>
+    <div class="ui-empty__action">
+      <a class="ui-btn ui-btn--secondary ui-btn--md" href="{% url 'shared_board_groups' %}">{% icon "inbox" %}Wspólne grupy</a>
+    </div>
+  </div>
+  {% endif %}
 {% endblock %}

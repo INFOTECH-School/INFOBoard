@@ -1,0 +1,94 @@
+/* INFOBoard - tokeny design systemu.
+   Kolor marki (akcent) to niebieski. Neutralne szarosci sa lekko chlodne, zeby calosc
+   czytala sie jako jeden ton z akcentem. Statusy zachowuja semantyke koloru:
+   blad czerwony, ostrzezenie pomaranczowe, sukces zielony.
+   Panel ma jeden, jasny motyw (biel). */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f4f6fa;
+  --surface-hover: #eef2f7;
+  --border: #e1e6ee;
+  --border-strong: #7d8899;
+  --ink: #121722;
+  --ink-2: #2b3342;
+  --muted: #545f70;
+
+  --blue-50: #f4f8fb;
+  --blue-100: #e7eff8;
+  --blue-200: #d2e0f1;
+  --blue-300: #a7c4e9;
+  --blue-600: #2e6cbe;
+  --blue-700: #225599;
+  --blue-800: #194278;
+
+  --on-accent: #ffffff;
+  --accent: var(--blue-600);
+  --accent-hover: var(--blue-700);
+  --accent-press: var(--blue-800);
+  --accent-soft: var(--blue-100);
+  --accent-faint: var(--blue-50);
+  --accent-tint: var(--blue-200);
+  --accent-text: var(--blue-700);
+  --focus-ring: var(--blue-600);
+
+  --success: #236140;
+  --success-bg: #e1f2e7;
+  --success-border: #9fd3b2;
+  --info: var(--ink-2);
+  --info-bg: var(--surface-sunken);
+  --warning: #b44b00;
+  --warning-bg: #fff3e8;
+  --warning-border: #d35a00;
+  --on-warning: var(--bg);
+  --danger: #b31b25;
+  --danger-bg: #fdecec;
+  --danger-border: var(--danger);
+  --danger-hover: #8f151d;
+  --on-danger: var(--bg);
+
+  --overlay: rgba(12, 16, 24, 0.32);
+  --shadow-soft: 0px 1px 2px 0px rgba(12, 16, 24, 0.05);
+  --shadow-nav: 0px 4px 15px 0px rgba(12, 16, 24, 0.08);
+  --shadow-card: 2px 4px 15px 0px rgba(12, 16, 24, 0.14);
+  --shadow-bento: 2px 4px 15px 0px rgba(12, 16, 24, 0.20);
+  --shadow-hero: 2px 4px 40px 0px rgba(12, 16, 24, 0.20);
+  --shadow-deep: 2px 4px 15px 0px rgba(12, 16, 24, 0.30);
+}
+
+:root {
+  /* spacing */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  /* radius */
+  --r-chip: 6px;
+  --r-card: 12px;
+  --r-card-lg: 16px;
+  --r-bento: 24px;
+  --r-pill: 9999px;
+  /* layout */
+  --content-max: 1180px;
+  --sidenav-w: 248px;
+  --topnav-h: 64px;
+  --touch-target: 44px;
+  /* typography */
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* motion */
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 240ms;
+}

@@ -25,6 +25,8 @@ export interface UserColor {
 
 export interface ConfigProps {
   BROADCAST_RESOLUTION_THROTTLE_MSEC: number
+  /** po tylu ms zmazane elementy sa trwale usuwane ze sceny (0 = nigdy) */
+  DELETED_ELEMENTS_TTL_MSEC: number
   ELEMENT_UPDATES_BEFORE_FULL_RESYNC: number
   FILE_URL_TEMPLATE?: string
   IS_REPLAY_MODE: boolean

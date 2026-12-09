@@ -15,6 +15,8 @@ import { reconcileElements } from "../reconciliation"
 import { apiRequestInit, noop } from "../utils"
 import { useEventEmitter } from "../hooks/useEventEmitter"
 
+const PRUNE_INTERVAL_MSEC = 5 * 60 * 1000
+
 // #region message types
 // userRoomId always gets patched into the change in the backend
 export type CollaboratorChange = { time?: string; userRoomId?: string } & Collaborator
@@ -91,6 +93,39 @@ export default class Communicator<TEventMap extends CommunicatorEventMap = Commu
     this.ws.addEventListener("connecting", (event) => {
       event.code == 3000 && this.ws.close()
     })
+
+    // co jakis czas wyrzucamy ze sceny dawno zmazane elementy, zeby tablica otwarta
+    // przez wiele godzin nie trzymala w pamieci wszystkiego, co kiedykolwiek narysowano
+    if (!config.IS_REPLAY_MODE && config.DELETED_ELEMENTS_TTL_MSEC > 0) {
+      setInterval(() => this.pruneDeletedElements(), PRUNE_INTERVAL_MSEC)
+    }
+  }
+
+  /**
+   * Removes elements from the scene that were deleted longer than
+   * {@link ConfigProps#DELETED_ELEMENTS_TTL_MSEC} ago.
+   *
+   * @returns number of removed elements
+   */
+  pruneDeletedElements(): number {
+    const api = this._excalidrawApiRef?.current
+    if (!api) return 0
+    const appState = api.getAppState()
+    // nie ruszamy sceny w trakcie rysowania / edycji
+    if (appState.draggingElement || appState.resizingElement || appState.editingElement) return 0
+
+    const cutoff = Date.now() - this.config.DELETED_ELEMENTS_TTL_MSEC
+    const all = api.getSceneElementsIncludingDeleted()
+    const kept = all.filter((e) => !e.isDeleted || (e.updated ?? 0) >= cutoff)
+    const removed = all.length - kept.length
+    if (removed > 0) {
+      const keptIds = new Set(kept.map((e) => e.id))
+      for (const id of Array.from(this.broadcastedElementsVersions.keys())) {
+        if (!keptIds.has(id)) this.broadcastedElementsVersions.delete(id)
+      }
+      api.updateScene({ elements: kept, commitToHistory: false })
+    }
+    return removed
   }
 
   // #region component communication

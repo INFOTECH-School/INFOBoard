@@ -214,6 +214,11 @@ BROADCAST_RESOLUTION_THROTTLE_MSEC = 100
 # how many seconds after a change clients will wait before issuing a save command (milliseconds)
 SAVE_ROOM_MAX_WAIT_MSEC = 15_000
 
+# po jakim czasie (milisekundy) usuniete (zmazane) elementy sa trwale wyrzucane z tablicy.
+# Do tego czasu zostaja jako "nagrobki", zeby inni uczestnicy mogli zsynchronizowac usuniecie.
+# Bez tego kazda zmazana kreska zostaje w tablicy na zawsze i zapycha pamiec przegladarki.
+DELETED_ELEMENTS_TTL_MSEC = int(env.get('HC_DELETED_ELEMENTS_TTL_MSEC', 24 * 60 * 60 * 1000))
+
 # how many groups there are allowd in a group assignment
 MAX_GROUPS = 50
 
@@ -229,7 +234,7 @@ SOFT_VERSION = '1.1.0-beta'
 NOW_YEAR = datetime.datetime.now().year
 
 LOGIN_URL = 'custom_login'
-LOGIN_REDIRECT_URL = '/my'
+LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = 'custom_login'
 
 AUTHENTICATION_BACKENDS = (
@@ -255,7 +260,7 @@ SOCIAL_AUTH_PIPELINE = (
     'social_core.pipeline.user.user_details',
 )
 
-SOCIAL_AUTH_LOGIN_REDIRECT_URL = '/my'
+SOCIAL_AUTH_LOGIN_REDIRECT_URL = '/'
 
 X_FRAME_OPTIONS = 'SAMEORIGIN'
 

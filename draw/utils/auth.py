@@ -1,10 +1,11 @@
 from functools import wraps
-from typing import Callable, Protocol, Union
+from typing import Callable, Optional, Protocol, Union
 
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
 from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.http import HttpRequest, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import redirect, get_object_or_404
 from django.utils.translation import gettext_lazy as _
@@ -114,6 +115,36 @@ def require_login(async_func: Callable[..., HttpResponse]):
 @require_staff_user()
 async def user_is_staff_view(request):
     return HttpResponse('', status=200)
+
+
+ACCESS_EDIT = 'edit'
+ACCESS_VIEW = 'view'
+
+
+def room_access_level(user: User, room: ExcalidrawRoom) -> Optional[str]:
+    """
+    Poziom dostepu uzytkownika do tablicy.
+
+    - ``ACCESS_EDIT``: wlasciciel tablicy, staff/admin albo osoba z uprawnieniem do rysowania
+    - ``ACCESS_VIEW``: uczestnik (lub wlasciciel) grupy, do ktorej nalezy tablica
+    - ``None``: brak dostepu
+
+    Te same zasady stosuja widoki HTTP (``owner_required`` i ``group_and_login_required``).
+    """
+    if not user.is_authenticated:
+        return None
+    if user.is_superuser or user.is_staff:
+        return ACCESS_EDIT
+    if room.room_created_by_id == user.pk:
+        return ACCESS_EDIT
+    if room.users_that_can_draw.filter(pk=user.pk).exists():
+        return ACCESS_EDIT
+    if BoardGroups.objects.filter(boards=room).filter(Q(users=user) | Q(owner=user)).exists():
+        return ACCESS_VIEW
+    return None
+
+
+async_room_access_level = sync_to_async(room_access_level)
 
 
 @sync_to_async

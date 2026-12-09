@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from django.contrib import messages
@@ -6,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from django.http import JsonResponse
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django.shortcuts import render, redirect, get_object_or_404
@@ -19,11 +21,13 @@ from draw.utils.auth import require_group_owner, is_creator_or_in_staff, owner_r
 
 def login(request):
     if request.user.is_authenticated:
-        return redirect(reverse('my'))
+        return redirect(home_url_for(request.user))
     # Pobierz parametr 'next' z GET; jeśli jest pusty, użyj domyślnego URL-a.
     next_url = request.GET.get('next')
-    if not next_url:
-        next_url = reverse('my')
+    # 'next' tylko w obrebie tej strony (bez przekierowan na obce domeny)
+    if not next_url or not url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        next_url = None
 
     if request.method == 'POST':
         username = request.POST.get('username')
@@ -32,41 +36,69 @@ def login(request):
         if user is not None:
             auth_login(request, user)
             messages.success(request, 'Pomyślnie zalogowano!')
-            return redirect(next_url)
+            return redirect(next_url or home_url_for(user))
         else:
             messages.add_message(request, 35, 'Nieprawidłowa nazwa lub hasło', 'danger')
 
-    return render(request, 'login.html', {'next': next_url})
+    return render(request, 'login.html', {'next': next_url or ''})
+
+
+def home_url_for(user):
+    """Strona startowa po zalogowaniu: grupy (nauczyciel - swoje, uczen - wspolne)."""
+    if user.is_authenticated and (user.is_creator or user.is_staff or user.is_superuser):
+        return reverse('my_board_groups')
+    return reverse('shared_board_groups')
+
 
 def redirect_to_my(request):
-    return redirect('my')
+    if not request.user.is_authenticated:
+        return redirect('custom_login')
+    return redirect(home_url_for(request.user))
 
 @method_decorator(is_creator_or_in_staff, name='dispatch')
 class MyBoardView(View):
     template_name = 'my_whiteboards.html'
 
     def get(self, request):
-        tables = ExcalidrawRoom.objects.filter(
-            room_created_by=request.user, archived_at__isnull=True).all().order_by('-last_update')
-        # Annotate each board with the comma-separated list of group IDs that contain the board.
-        for board in tables:
-            board.group_ids = ",".join(str(group.group_id) for group in board.boards.all())
-        groups = BoardGroups.objects.filter(owner=request.user).all()
-        users = [] #definitly should be done better, but for our use it's enough :)
-        users_w_permissions = []
+        tables = ExcalidrawRoom.objects.filter(room_created_by=request.user, archived_at__isnull=True)
 
+        # opcjonalny filtr ?group=<uuid> - tylko tablice z jednej z wlasnych grup
+        selected_group = None
+        group_param = request.GET.get('group')
+        if group_param:
+            try:
+                group_id = uuid.UUID(group_param)
+            except ValueError:
+                group_id = None
+            selected_group = BoardGroups.objects.filter(
+                group_id=group_id, owner=request.user, archived_at__isnull=True).first() if group_id else None
+            if selected_group is None:
+                messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+                return redirect('my_board_groups')
+            tables = tables.filter(boards=selected_group)
+
+        tables = list(tables.distinct().prefetch_related('boards', 'users_that_can_draw').order_by('-last_update'))
+        groups = BoardGroups.objects.filter(owner=request.user).prefetch_related('users')
+
+        # osoby, ktorym mozna dac uprawnienie do rysowania: uczniowie z grup nauczyciela
+        # oraz osoby, ktore juz maja uprawnienie na ktorejs tablicy
+        candidates = {}
         for group in groups:
-            users+=group.users.all()
+            for user in group.users.all():
+                candidates[user.pk] = user
+        for board in tables:
+            # ID grup i osob rysujacych dla danej tablicy - okna dialogowe zaznaczaja je per tablica
+            board.group_ids = ",".join(str(group.group_id) for group in board.boards.all())
+            drawers = list(board.users_that_can_draw.all())
+            board.drawer_ids = ",".join(str(user.pk) for user in drawers)
+            for user in drawers:
+                candidates[user.pk] = user
+        draw_candidates = sorted(
+            candidates.values(), key=lambda u: ((u.get_full_name() or u.username).lower(), u.username))
 
-        for table in tables:
-            users_w_permissions+=table.users_that_can_draw.all()
-
-        #This can be done better  ¯\_(ツ)_/¯
-        users = list(set(users))
-        users_w_permissions = list(set(users_w_permissions))
-        users_without_permission = [x for x in users if x not in users_w_permissions]
-        #trzeba zrobić coś żeby html wiedział kto już jest zaznaczony :))))
-        return render(request, self.template_name, {'tables': tables, 'groups': groups, 'users': list(set(users_without_permission)), 'users_that_can_draw': list(set(users_w_permissions))})
+        return render(request, self.template_name, {
+            'tables': tables, 'groups': groups, 'draw_candidates': draw_candidates,
+            'selected_group': selected_group})
 
     def post(self, request):
         if request.POST.get('_method') == 'DELETE':
@@ -152,7 +184,8 @@ class MyBoardView(View):
         try:
             checked_users = CustomUser.objects.filter(pk__in=request.POST.getlist('users'))
             board_id = request.POST.get('board_id')
-            board = get_object_or_404(ExcalidrawRoom, room_name=board_id)
+            # tylko wlasciciel tablicy moze zmieniac uprawnienia do rysowania
+            board = get_object_or_404(ExcalidrawRoom, room_name=board_id, room_created_by=request.user)
             board.users_that_can_draw.set(checked_users)
             board.save()
             messages.success(request, _("Pomyślnie przypisano uprawnienia do pisania!"))
@@ -164,24 +197,43 @@ class MyBoardView(View):
 def shared_board(request):
     accessible_boards = ExcalidrawRoom.objects.filter(
         Q(boards__users=request.user), archived_at__isnull=True
-    ).distinct().prefetch_related('boards').order_by('last_update')
-    '''
-    formatted_borads = [
-        {
-            'table': board,
-            'can_user_draw': BoardGroups.objects.filter(boards=board, users=request.user, users_that_can_draw=request.user).exists()
-        }
-        for board in accessible_boards
-    ]
-    '''
+    )
+
+    # Opcjonalny filtr ?group=<uuid> - pokazuje tylko tablice z wybranej grupy
+    selected_group = None
+    group_param = request.GET.get('group')
+    if group_param:
+        try:
+            group_id = uuid.UUID(group_param)
+        except ValueError:
+            messages.add_message(request, 35, _("Nieprawidłowy identyfikator grupy."), 'danger')
+            return redirect('shared_board_groups')
+
+        selected_group = BoardGroups.objects.filter(
+            group_id=group_id, users=request.user, archived_at__isnull=True).first()
+        if selected_group is None:
+            messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+            return redirect('shared_board_groups')
+
+        accessible_boards = accessible_boards.filter(boards=selected_group)
+
+    accessible_boards = accessible_boards.distinct().select_related(
+        'room_created_by').prefetch_related('boards').order_by('last_update')
+
+    # jedno zapytanie zamiast sprawdzania uprawnień osobno dla każdej tablicy
+    drawable_ids = set(
+        request.user.drawing_users_in_table.values_list('room_name', flat=True))
     formatted_borads = [
         {
             'board': board,
-            'can_user_draw': request.user in board.users_that_can_draw.all()
+            'can_user_draw': board.room_name in drawable_ids
         }
         for board in accessible_boards
     ]
-    return render(request, 'shered_whiteboards.html', {'tables': formatted_borads})
+    return render(request, 'shered_whiteboards.html', {
+        'tables': formatted_borads,
+        'selected_group': selected_group,
+    })
 
 
 @method_decorator(is_creator_or_in_staff, name='dispatch')
