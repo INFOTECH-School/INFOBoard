@@ -11,13 +11,24 @@ class AgentTokenModelTests(TestCase):
     def setUp(self):
         self.user = CustomUser.objects.create_user('n', password='x', is_creator=True)
 
-    def test_issue_returns_raw_once_and_stores_only_hash(self):
+    def test_token_stored_as_hash_and_ciphertext_and_revealable(self):
         token, raw = AgentToken.issue(self.user, 'Claude')
         self.assertTrue(raw.startswith('ib_' + token.prefix + '_'))
         stored = AgentToken.objects.get(pk=token.pk)
         values = [str(v) for v in stored.__dict__.values()]
         self.assertNotIn(raw, values)
         self.assertEqual(stored.token_hash, hash_token(raw))
+        self.assertEqual(stored.reveal(), raw)
+
+    def test_reveal_fails_gracefully_with_other_secret_key(self):
+        token, raw = AgentToken.issue(self.user, 'Claude')
+        with self.settings(SECRET_KEY='inny-klucz-po-rotacji'):
+            self.assertIsNone(AgentToken.objects.get(pk=token.pk).reveal())
+
+    def test_revoke_deletes(self):
+        token, raw = AgentToken.issue(self.user, 'Claude')
+        token.revoke()
+        self.assertFalse(AgentToken.objects.filter(pk=token.pk).exists())
 
     def test_authenticate_active_token(self):
         token, raw = AgentToken.issue(self.user, 'Claude')
@@ -251,7 +262,8 @@ class AgentBoardTests(AgentApiTestCase):
         self.assertEqual([b['name'] for b in teacher['own']], ['Funkcje kwadratowe'])
         self.assertEqual(teacher['own'][0]['access'], 'edit')
         drawer = self.call('get', '/boards', user='rysujacy').json()
-        self.assertEqual([(b['name'], b['access']) for b in drawer['shared']], [('Funkcje kwadratowe', 'edit')])
+        self.assertEqual([(b['name'], b['access']) for b in drawer['shared']], [('Funkcje kwadratowe', 'view')])
+        self.assertTrue(drawer['shared'][0]['can_draw_in_browser'])
         viewer = self.call('get', '/boards', user='ogladajacy').json()
         self.assertEqual([b['access'] for b in viewer['shared']], ['view'])
         self.assertEqual(self.call('get', '/boards', user='obcy').json(), {'own': [], 'shared': []})
@@ -312,12 +324,29 @@ class AgentBoardTests(AgentApiTestCase):
         record = ExcalidrawLogRecord.objects.get(room_name=self.room.room_name)
         self.assertEqual(record.user, self.teacher)
 
-    def test_drawer_can_add_viewer_cannot(self):
+    def test_students_are_read_only_even_with_drawing_permission(self):
         spec = {'elements': [{'type': 'text', 'x': 0, 'y': 0, 'text': 'hej'}]}
-        self.assertEqual(self.call('post', f'/boards/{self.room.room_name}/elements', user='rysujacy', data=spec).status_code, 200)
-        resp = self.call('post', f'/boards/{self.room.room_name}/elements', user='ogladajacy', data=spec)
+        url = f'/boards/{self.room.room_name}/elements'
+        for user in ('rysujacy', 'ogladajacy'):
+            resp = self.call('post', url, user=user, data=spec)
+            self.assertEqual(resp.status_code, 403, user)
+            self.assertIn('tylko odczytywać', resp.json()['detail'])
+        self.call('post', url, data=spec)  # nauczyciel moze
+        element_id = ExcalidrawRoom.objects.get(pk=self.room.pk).elements[0]['id']
+        resp = self.call('post', url + '/delete', user='rysujacy', data={'ids': [element_id]})
         self.assertEqual(resp.status_code, 403)
-        self.assertEqual(len(ExcalidrawRoom.objects.get(pk=self.room.pk).elements), 1)
+        self.assertEqual(len([e for e in ExcalidrawRoom.objects.get(pk=self.room.pk).elements
+                              if not e['isDeleted']]), 1)
+        # odczyt dla ucznia dziala
+        self.assertEqual(self.call('get', f'/boards/{self.room.room_name}', user='ogladajacy').status_code, 200)
+
+    def test_student_cannot_read_boards_outside_own_groups(self):
+        other_group = BoardGroups.objects.create(class_name='3C', owner=self.teacher)
+        hidden = ExcalidrawRoom.objects.create(user_room_name='Inna klasa', room_created_by=self.teacher)
+        other_group.boards.add(hidden)
+        self.assertEqual(self.call('get', f'/boards/{hidden.room_name}', user='ogladajacy').status_code, 404)
+        names = [b['name'] for b in self.call('get', '/boards', user='ogladajacy').json()['shared']]
+        self.assertNotIn('Inna klasa', names)
 
     def test_invalid_element_changes_nothing(self):
         resp = self.call('post', f'/boards/{self.room.room_name}/elements', data={'elements': [

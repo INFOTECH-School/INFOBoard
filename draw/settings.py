@@ -88,6 +88,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'dash.context_processors.version',
                 'dash.context_processors.year',
+                'dash.context_processors.appearance',
             ],
         },
     },
