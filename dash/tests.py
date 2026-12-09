@@ -108,3 +108,44 @@ class TeacherGroupBoardsTests(TestCase):
 
     def test_invalid_group_id_is_rejected(self):
         self.assertRedirects(self.client.get(reverse('my') + '?group=abc'), reverse('my_board_groups'))
+
+
+class IntegrationsViewTests(TestCase):
+    def setUp(self):
+        from agents.models import AgentToken
+        self.AgentToken = AgentToken
+        self.user = CustomUser.objects.create_user('n', password='x', is_creator=True)
+        self.other = CustomUser.objects.create_user('o', password='x')
+        self.client.force_login(self.user)
+
+    def test_page_renders_for_teacher_and_student(self):
+        self.assertEqual(self.client.get(reverse('integrations')).status_code, 200)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(reverse('integrations')).status_code, 200)
+
+    def test_create_shows_token_once(self):
+        resp = self.client.post(reverse('integrations'), {'name': 'Claude'})
+        html = resp.content.decode()
+        token = self.AgentToken.objects.get(user=self.user)
+        self.assertIn('ib_' + token.prefix + '_', html)
+        self.assertIn('claude mcp add --transport http infoboard', html)
+        # po odswiezeniu pelnego tokenu juz nie ma
+        again = self.client.get(reverse('integrations')).content.decode()
+        self.assertNotIn('ib_' + token.prefix + '_', again)
+        self.assertIn(token.display_prefix, again)
+
+    def test_revoke_own_token_stops_it(self):
+        token, raw = self.AgentToken.issue(self.user, 'Claude')
+        self.client.post(reverse('integrations'), {'_method': 'REVOKE', 'token_id': token.pk})
+        self.assertIsNone(self.AgentToken.authenticate(raw))
+
+    def test_cannot_revoke_someone_elses_token(self):
+        token, raw = self.AgentToken.issue(self.other, 'Cudzy')
+        self.client.post(reverse('integrations'), {'_method': 'REVOKE', 'token_id': token.pk})
+        self.assertIsNotNone(self.AgentToken.authenticate(raw))
+
+    def test_limit_message(self):
+        for i in range(self.AgentToken.MAX_ACTIVE_PER_USER):
+            self.AgentToken.issue(self.user, f't{i}')
+        resp = self.client.post(reverse('integrations'), {'name': 'za duzo'}, follow=True)
+        self.assertIn('maksymalną liczbę tokenów', resp.content.decode())

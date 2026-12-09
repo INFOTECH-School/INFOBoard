@@ -45,6 +45,7 @@
       {% endif %}
 
       <div class="ib-sidenav__foot">
+        <a class="ui-sidenav__item" href="{% url 'integrations' %}" {% if url_name == 'integrations' %}aria-current="page"{% endif %}>{% icon "link" %}Integracje</a>
         {% if request.user.is_staff %}
           <a class="ui-sidenav__item" href="{% url 'admin:index' %}">{% icon "settings" %}Administracja</a>
         {% endif %}
