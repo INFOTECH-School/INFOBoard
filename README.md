@@ -22,10 +22,37 @@ Dokumentacja techniczna znajduje się w katalogu `docs/`:
 11. [Aplikacja devscripts](docs/11_aplikacja_devscripts.md)
 12. [CI/CD i zarządzanie wersjami](docs/12_ci_cd_i_zarzadzanie_wersjami.md)
 13. [Contributing i licencja](docs/13_contributing_i_licencja.md)
+14. [Integracja z Claude (serwer MCP)](docs/14_integracja_mcp.md)
 
 ## Szybki start
 
 Zobacz sekcję [Instalacja i uruchomienie lokalne](docs/03_instalacja_i_uruchomienie_lokalne.md) aby uruchomić projekt na swojej maszynie.
+
+## Integracja z Claude (MCP)
+
+INFOBoard ma serwer MCP, dzięki któremu Claude może tworzyć i czytać tablice, rysować na nich na żywo i zarządzać grupami, zawsze w granicach uprawnień użytkownika.
+
+1. W panelu otwórz **Integracje** → **Nowy token** i skopiuj token (pokazywany raz).
+2. Podłącz serwer:
+   - **Claude Code:**
+     ```bash
+     claude mcp add --transport http infoboard https://<adres-infoboard>/mcp --header "Authorization: Bearer <token>"
+     ```
+   - **Claude Desktop** (wymaga Node.js): dopisz do `claude_desktop_config.json`
+     ```json
+     {
+       "mcpServers": {
+         "infoboard": {
+           "command": "npx",
+           "args": ["-y", "mcp-remote", "https://<adres-infoboard>/mcp", "--header", "Authorization:${AUTH_HEADER}"],
+           "env": { "AUTH_HEADER": "Bearer <token>" }
+         }
+       }
+     }
+     ```
+3. Poproś Claude np.: *„Pokaż moje grupy i zrób dla 1A tablicę z trzema zadaniami o funkcjach kwadratowych.”*
+
+Szczegóły, lista narzędzi, limity i wdrożenie: [docs/14_integracja_mcp.md](docs/14_integracja_mcp.md).
 
 ## Wkład w projekt
 
