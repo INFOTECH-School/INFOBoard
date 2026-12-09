@@ -201,3 +201,82 @@ class CollaborationConsumerAccessTests(TransactionTestCase):
         self.assertEqual(await comm.receive_json_from(), {'eventtype': 'login_required'})
         await comm.disconnect()
 # endregion
+
+
+# region scalanie zapisu tablicy
+from draw.utils import merge_elements  # noqa: E402
+
+
+class MergeElementsTests(SimpleTestCase):
+    def ids(self, elements):
+        return [e['id'] for e in elements]
+
+    def test_no_missing_returns_incoming(self):
+        incoming = [el('a', version=2), el('b')]
+        self.assertEqual(merge_elements([el('a'), el('b')], incoming), incoming)
+
+    def test_keeps_elements_unknown_to_client_in_z_order(self):
+        stored = [el('a'), el('agent1'), el('b'), el('agent2')]
+        merged = merge_elements(stored, [el('a'), el('b'), el('c')])
+        self.assertEqual(self.ids(merged), ['a', 'agent1', 'b', 'agent2', 'c'])
+
+    def test_missing_before_first_known_go_to_start(self):
+        merged = merge_elements([el('x'), el('a')], [el('a')])
+        self.assertEqual(self.ids(merged), ['x', 'a'])
+
+    def test_client_version_wins_for_known_elements(self):
+        merged = merge_elements([el('a', version=1)], [el('a', deleted=True, version=2)])
+        self.assertTrue(merged[0]['isDeleted'])
+
+    def test_empty_client_scene_keeps_everything_fast(self):
+        stored = [el(str(i)) for i in range(50_000)]
+        merged = merge_elements(stored, [])
+        self.assertEqual(len(merged), 50_000)
+
+
+@override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
+class SaveRoomMergeTests(TransactionTestCase):
+    async def save(self, user, room, elements):
+        comm = WebsocketCommunicator(URLRouter(urls_ws.urlpatterns), f'{room.room_name}/collaborate')
+        comm.scope['user'] = user
+        await comm.connect()
+        await comm.send_json_to({'eventtype': 'save_room', 'elements': elements})
+        await comm.receive_nothing(timeout=0.3)
+        await comm.disconnect()
+        r = await sync_to_async(ExcalidrawRoom.objects.get)(pk=room.pk)
+        return r.elements
+
+    async def set_elements(self, room, elements):
+        def _set():
+            room.elements = elements
+            room.save()
+        await sync_to_async(_set)()
+
+    async def test_element_unknown_to_client_survives_save(self):
+        owner, member, drawer, stranger, room = await sync_to_async(make_users_and_room)()
+        await self.set_elements(room, [el('a'), el('od-agenta')])
+        stored = await self.save(owner, room, [el('a', version=2)])
+        self.assertEqual([e['id'] for e in stored], ['a', 'od-agenta'])
+        self.assertEqual(stored[0]['version'], 2)
+
+    async def test_deleted_element_is_not_resurrected(self):
+        owner, member, drawer, stranger, room = await sync_to_async(make_users_and_room)()
+        await self.set_elements(room, [el('a', version=1)])
+        stored = await self.save(owner, room, [el('a', deleted=True, version=2)])
+        self.assertTrue(stored[0]['isDeleted'])
+
+    async def test_older_version_from_client_is_ignored(self):
+        owner, member, drawer, stranger, room = await sync_to_async(make_users_and_room)()
+        await self.set_elements(room, [el('a', version=5)])
+        stored = await self.save(owner, room, [el('a', version=3), el('nowy')])
+        self.assertEqual([e['id'] for e in stored], ['a'])
+        self.assertEqual(stored[0]['version'], 5)
+
+    async def test_old_tombstones_missing_from_client_are_still_pruned(self):
+        owner, member, drawer, stranger, room = await sync_to_async(make_users_and_room)()
+        import time as _time
+        old = int(_time.time() * 1000) - 2 * DAY
+        await self.set_elements(room, [el('stary', deleted=True, updated=old), el('a')])
+        stored = await self.save(owner, room, [el('a', version=2)])
+        self.assertEqual([e['id'] for e in stored], ['a'])
+# endregion

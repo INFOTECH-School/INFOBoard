@@ -11,11 +11,13 @@ from typing import List, Optional, Set
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
+from django.db import transaction
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import now
 from faker import Faker
 
-from draw.utils import Chain, dump_content, prune_deleted_elements, referenced_file_ids, user_id_for_room
+from draw.utils import (Chain, dump_content, merge_elements, prune_deleted_elements, referenced_file_ids,
+                        user_id_for_room)
 from draw.utils.auth import ACCESS_EDIT, ACCESS_VIEW, async_room_access_level, user_is_staff
 from draw.utils.django_loaded import LoggingAsyncJsonWebsocketConsumer
 
@@ -51,6 +53,34 @@ def get_known_file_ids(room_name: str):
 @database_sync_to_async
 def user_name(user):
     return user.username
+
+
+@database_sync_to_async
+def save_room_elements(room_name: str, elements: List[dict]) -> Optional[Set[str]]:
+    """
+    Scala i zapisuje elementy pokoju (patrz ``CollaborationConsumer.save_room``).
+
+    :returns: ID plikow uzywanych przez zapisane elementy albo None, gdy zapis pominieto
+    """
+    with transaction.atomic():
+        room, created = m.ExcalidrawRoom.objects.select_for_update().get_or_create(room_name=room_name)
+        stored = [] if created else room.elements
+        stored_versions = {e['id']: e['version'] for e in stored}
+
+        for e in elements:
+            if stored_versions.get(e['id'], -1) > e['version']:
+                return None
+
+        merged = merge_elements(stored, elements)
+        differences = created or len(merged) != len(stored) or any(
+            stored_versions.get(e['id'], -1) < e['version'] for e in elements)
+        if not differences:
+            return None
+
+        merged = prune_deleted_elements(merged, settings.DELETED_ELEMENTS_TTL_MSEC, int(time.time() * 1000))
+        room._elements, _ = dump_content(merged, force_compression=True)
+        room.save(update_fields=['_elements', 'last_update'])
+        return referenced_file_ids(merged)
 
 
 class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
@@ -258,51 +288,22 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
     async def save_room(self, room_name, elements, **kwargs):
         """
-        Saves the room if all submitted elements have a newer or equal version than the saved version.
+        Zapisuje stan tablicy przeslany przez klienta.
 
-        If a submitted element happens to have an older version number than an already stored
-        version of the element, nothing will be done. It is assumed, taht the clients submit
-        storage requests often enogh so that not too much data will be lost if this happens.
-        This is because the author wants the element reconciliation always to be executed on
-        the client side and not both, the client and the server. The clients should instead
-        ensure that a ``full_sync`` happens often enough.
+        - Jesli ktorys przeslany element ma starsza wersje niz zapisana, zapis jest pomijany
+          (scalanie wersji robi klient; po scaleniu wysle nowy zapis).
+        - Zapisane elementy, ktorych klient nie przeslal, zostaja: klient ich jeszcze nie zna
+          (dodal je inny uczestnik albo agent), a Excalidraw nie usuwa elementow inaczej niz
+          flaga ``isDeleted``.
+        - Dawno zmazane elementy sa wyrzucane (``DELETED_ELEMENTS_TTL_MSEC``).
 
-        Deleted elements will not be saved.
+        Odczyt, scalenie i zapis odbywaja sie w jednej transakcji z blokada wiersza pokoju,
+        zeby rownolegle zmiany (np. agenta) nie ginely.
         """
-        old_room, created = await get_or_create_room(room_name=room_name)
-        old_versions = {e['id']: e['version'] for e in old_room.elements}
-
-        differences_detected = False
-
-        if not created:
-            for e in elements:
-                old_version = old_versions.get(e['id'], -1)
-                if old_version > e['version']:
-                    # stop when an old version is newer. the reconciliation algo for merging the
-                    # elements is executed on the client side. clients should send a new save_room
-                    # event after merging the state, updating all elements to their newset versions.
-                    # deleted items have to be stored so the reconciliation algo can detect them
-                    # and delete them on the client side. if the server would delete them here,
-                    # the client would not know that the element was deleted and would not be able
-                    # to delete it on the client side.
-                    return
-                differences_detected = differences_detected or old_version < e['version']
-        else:
-            differences_detected = True
-
-        if differences_detected:
-            # stare "nagrobki" zmazanych elementow nie sa juz potrzebne - wyrzucamy je,
-            # zeby tablica nie rosla w nieskonczonosc
-            elements = prune_deleted_elements(
-                elements, settings.DELETED_ELEMENTS_TTL_MSEC, int(time.time() * 1000))
-            known_file_ids = referenced_file_ids(elements)
-
-            elements_to_store, _ = dump_content(elements, force_compression=True)
-            room_tuple, _ = await gather(
-                upsert_room(room_name=room_name, defaults={'_elements': elements_to_store}),
-                self.maybe_request_missing_files(room_name, known_file_ids))
-            room, _ = room_tuple
-            logger.debug("room %s saved", room.room_name)
+        known_file_ids = await save_room_elements(room_name, elements)
+        if known_file_ids is not None:
+            await self.maybe_request_missing_files(room_name, known_file_ids)
+            logger.debug("room %s saved", room_name)
     # endregion user actions
 
     # region channel layer handling
