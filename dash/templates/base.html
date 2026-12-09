@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="{% static 'infoboard/tokens.css' %}">
-  <link rel="stylesheet" href="{% static 'infoboard/components.css' %}">
+  <link rel="stylesheet" href="{% asset 'infoboard/tokens.css' %}">
+  <link rel="stylesheet" href="{% asset 'infoboard/components.css' %}">
   <link rel="icon" href="{% static 'fav.png' %}">
   {% block head %}{% endblock %}
 </head>
@@ -106,7 +106,7 @@
   {% endif %}
 
   {% block modals %}{% endblock %}
-  <script src="{% static 'infoboard/panel.js' %}"></script>
+  <script src="{% asset 'infoboard/panel.js' %}"></script>
   {% block extra_script %}{% endblock %}
 </body>
 </html>
