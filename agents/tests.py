@@ -497,6 +497,11 @@ class RenderTests(SimpleTestCase):
     def test_single_point_dot_is_drawn(self):
         self.assertGreater(dark_pixels(render_png([freedraw(0, 0, [[0, 0]])])), 0)
 
+    def test_tiny_stroke_is_drawn_as_visible_dot(self):
+        dot = freedraw(0, 0, [[0, 0], [0.01, 0.02], [0.02, 0.01]])
+        line = freedraw(0, 100, [[0, 0], [100, 0]])
+        self.assertGreater(dark_pixels(render_png([line, dot])) - dark_pixels(render_png([line])), 15)
+
     def test_large_board_is_scaled_down(self):
         png = render_png([freedraw(0, 0, [[0, 0], [20000, 5000]])])
         self.assertLessEqual(max(PilImage.open(io.BytesIO(png)).size), 1600)

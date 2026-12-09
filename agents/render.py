@@ -125,8 +125,11 @@ def render_png(elements: List[dict]) -> bytes:
         elif kind in LINEAR:
             # freedraw w Excalidraw jest wyraznie grubszy niz strokeWidth
             width = max(2, round(stroke * (2.5 if kind == 'freedraw' else 1.5) * scale))
-            if len(px) == 1 or (len(px) > 1 and len(set(px)) == 1):  # kropka, np. nad "i"
-                (cx, cy), r = px[0], width / 2 + 1
+            span = max((max(c[i] for c in px) - min(c[i] for c in px) for i in (0, 1)), default=0)
+            if px and span < width:  # kropka (nad "i", znak mnozenia): krotsza niz grubosc pisaka
+                cx = sum(c[0] for c in px) / len(px)
+                cy = sum(c[1] for c in px) / len(px)
+                r = max(width * 0.75, 3)
                 draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
             elif px:
                 draw.line(px, fill=color, width=width, joint='curve')
