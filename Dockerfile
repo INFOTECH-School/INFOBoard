@@ -60,7 +60,7 @@ RUN pip install --no-cache-dir -U pip wheel 'setuptools<81'
 
 RUN apt update \
     && apt upgrade -y \
-    && apt install -y --no-install-recommends gosu libmariadb3 libpq5 \
+    && apt install -y --no-install-recommends gosu libmariadb3 libpq5 fonts-dejavu-core \
     && apt autoremove -y && apt autoclean && apt clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 

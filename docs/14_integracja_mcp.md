@@ -58,6 +58,7 @@ Nagłówek jest przekazywany przez zmienną środowiskową, bo Claude Desktop na
 | `whoami` | kim jest zalogowany użytkownik | każdy |
 | `list_boards` | własne i udostępnione tablice, z poziomem dostępu; `archived=true` – archiwum | każdy |
 | `read_board` | zawartość tablicy: kształty, teksty, połączenia strzałek | każdy z dostępem do tablicy (uczeń: tablice jego grup) |
+| `view_board` | obraz PNG tablicy, z którego Claude odczytuje pismo odręczne, wzory i rysunki | każdy z dostępem do tablicy (uczeń: tablice jego grup) |
 | `create_board`, `rename_board`, `archive_board` | tworzenie i porządkowanie własnych tablic | nauczyciel |
 | `add_elements` | rysowanie: prostokąt, elipsa, romb, tekst, strzałka, linia (do 200 na wywołanie) | nauczyciel z prawem edycji |
 | `delete_elements` | zmazanie wskazanych elementów | nauczyciel z prawem edycji |

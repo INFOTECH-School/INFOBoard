@@ -458,3 +458,89 @@ class TokenDoesNotOpenWebSocketTests(TransactionTestCase):
             return message
 
         self.assertEqual(async_to_sync(run)(), {'eventtype': 'login_required'})
+
+
+# region obraz tablicy (pismo odreczne)
+import base64  # noqa: E402
+import io  # noqa: E402
+
+from PIL import Image as PilImage  # noqa: E402
+
+from agents.render import EmptyBoard, render_png  # noqa: E402
+
+
+def freedraw(x, y, points, **extra):
+    """Element "freedraw" jak z Excalidraw: punkty wzgledem x/y."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return {'id': f'fd{x}-{y}', 'type': 'freedraw', 'x': x, 'y': y, 'width': max(xs) - min(xs),
+            'height': max(ys) - min(ys), 'points': points, 'strokeColor': '#1e1e1e', 'strokeWidth': 1,
+            'isDeleted': False, **extra}
+
+
+def dark_pixels(png: bytes) -> int:
+    image = PilImage.open(io.BytesIO(png)).convert('L')
+    return sum(1 for value in image.getdata() if value < 128)
+
+
+class RenderTests(SimpleTestCase):
+    def test_freedraw_strokes_are_drawn(self):
+        png = render_png([freedraw(100, 100, [[0, 0], [50, 80], [100, 0]])])
+        image = PilImage.open(io.BytesIO(png))
+        self.assertEqual(image.format, 'PNG')
+        self.assertGreater(dark_pixels(png), 50)
+
+    def test_deleted_elements_are_skipped(self):
+        visible = freedraw(0, 0, [[0, 0], [100, 0]])
+        gone = freedraw(0, 50, [[0, 0], [100, 0]], isDeleted=True)
+        self.assertEqual(dark_pixels(render_png([visible, gone])), dark_pixels(render_png([visible])))
+
+    def test_single_point_dot_is_drawn(self):
+        self.assertGreater(dark_pixels(render_png([freedraw(0, 0, [[0, 0]])])), 0)
+
+    def test_large_board_is_scaled_down(self):
+        png = render_png([freedraw(0, 0, [[0, 0], [20000, 5000]])])
+        self.assertLessEqual(max(PilImage.open(io.BytesIO(png)).size), 1600)
+
+    def test_mixed_elements_and_bad_colors_do_not_fail(self):
+        elements = build_elements([
+            {'type': 'rectangle', 'x': 0, 'y': 0, 'width': 100, 'height': 50, 'text': 'Zadanie ąę', 'ref': 'a'},
+            {'type': 'ellipse', 'x': 300, 'y': 0, 'width': 100, 'height': 50, 'ref': 'b'},
+            {'type': 'diamond', 'x': 0, 'y': 200, 'width': 80, 'height': 80},
+            {'type': 'arrow', 'from': 'a', 'to': 'b'},
+        ], [])
+        elements.append(freedraw(0, 400, [[0, 0], [30, 30]], strokeColor='nie-kolor', angle=0.5))
+        elements.append({'id': 'img', 'type': 'image', 'x': 500, 'y': 500, 'width': 50, 'height': 50})
+        self.assertGreater(dark_pixels(render_png(elements)), 0)
+
+    def test_empty_board(self):
+        with self.assertRaises(EmptyBoard):
+            render_png([])
+        with self.assertRaises(EmptyBoard):
+            render_png([freedraw(0, 0, [[0, 0], [1, 1]], isDeleted=True)])
+
+
+class AgentBoardImageTests(AgentApiTestCase):
+    def test_image_for_everyone_with_access(self):
+        self.room.elements = [freedraw(0, 0, [[0, 0], [40, 60], [80, 0]])]
+        self.room.save()
+        for user in ('nauczyciel', 'rysujacy', 'ogladajacy'):
+            resp = self.call('get', f'/boards/{self.room.room_name}/image', user=user)
+            self.assertEqual(resp.status_code, 200, user)
+            body = resp.json()
+            self.assertEqual(body['mimeType'], 'image/png')
+            self.assertGreater(dark_pixels(base64.b64decode(body['data'])), 0)
+        self.assertEqual(self.call('get', f'/boards/{self.room.room_name}/image', user='obcy').status_code, 404)
+        self.assertEqual(self.call('get', f'/boards/{self.foreign_room.room_name}/image').status_code, 404)
+
+    def test_empty_board_gives_400(self):
+        resp = self.call('get', f'/boards/{self.room.room_name}/image')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('pusta', resp.json()['detail'])
+
+    def test_read_board_points_to_image_for_handwriting(self):
+        self.room.elements = [freedraw(0, 0, [[0, 0], [10, 10]])]
+        self.room.save()
+        self.assertIn('/image', self.call('get', f'/boards/{self.room.room_name}').json()['note'])
+        self.room.elements = build_elements([{'type': 'text', 'x': 0, 'y': 0, 'text': 'x'}], [])
+        self.room.save()
+        self.assertNotIn('/image', self.call('get', f'/boards/{self.room.room_name}').json()['note'])

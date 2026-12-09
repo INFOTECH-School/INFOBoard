@@ -4,6 +4,7 @@ Testy serwera MCP z zamockowanym API INFOBoard.
 Uruchomienie: ``cd mcp_server && pip install -r requirements-dev.txt && pytest``
 """
 import asyncio
+import base64
 import json
 import os
 
@@ -59,7 +60,7 @@ def run(coro):
 
 def test_tool_list_contains_board_and_group_tools():
     names = {t.name for t in run(server.mcp.list_tools())}
-    expected = {'list_boards', 'create_board', 'read_board', 'add_elements', 'delete_elements', 'list_groups',
+    expected = {'list_boards', 'create_board', 'read_board', 'view_board', 'add_elements', 'delete_elements', 'list_groups',
                 'get_group', 'list_archived_groups', 'assign_board_to_group', 'get_join_code', 'set_drawers'}
     assert expected <= names
     assert not any('delete_board' in n or 'delete_group' in n for n in names)
@@ -104,6 +105,41 @@ def test_api_errors_become_readable_tool_errors(infoboard, status, detail, expec
             auth_context_var.reset(reset)
 
     with pytest.raises(ToolError, match=expected):
+        run(call())
+
+
+PNG_BYTES = b'\x89PNG\r\n\x1a\nfake'
+
+
+def test_view_board_returns_image_block(infoboard):
+    infoboard.responses[('GET', '/api/agent/boards/b1/image')] = (
+        200, {'id': 'b1', 'mimeType': 'image/png', 'data': base64.b64encode(PNG_BYTES).decode()})
+
+    async def call():
+        reset = as_user()
+        try:
+            return await server.mcp.call_tool('view_board', {'board_id': 'b1'})
+        finally:
+            auth_context_var.reset(reset)
+
+    result = run(call())
+    blocks = result.model_dump(mode='json')['content']
+    assert [b['type'] for b in blocks] == ['image']
+    assert blocks[0]['mime_type'] == 'image/png'
+    assert base64.b64decode(blocks[0]['data']) == PNG_BYTES
+
+
+def test_view_board_rejects_broken_image(infoboard):
+    infoboard.responses[('GET', '/api/agent/boards/b1/image')] = (200, {'data': 'to nie jest base64!'})
+
+    async def call():
+        reset = as_user()
+        try:
+            await server.mcp.call_tool('view_board', {'board_id': 'b1'})
+        finally:
+            auth_context_var.reset(reset)
+
+    with pytest.raises(ToolError, match='nieprawidłowy obraz'):
         run(call())
 
 
