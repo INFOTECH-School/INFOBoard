@@ -401,7 +401,7 @@ class MyBoardGroup(View):
         new_category = request.POST.get('category')
 
         if not group_id or not new_class_name or not new_class_year or not new_category:
-            messages.error(request, 35, _("Nie podano wszystkich danych."), 'danger')
+            messages.error(request, _("Nie podano wszystkich danych."), 'danger')
             return redirect('my_board_groups')
 
         try:
@@ -469,7 +469,9 @@ class SharedBoardGroup(View):
     template_name = 'shared_boards_group.html'
 
     def get(self, request):
-        groups = BoardGroups.objects.filter(users=request.user).annotate(board_count=Count('boards')).all()
+        groups = (BoardGroups.objects
+                  .filter(users=request.user, archived_at__isnull=True)
+                  .annotate(board_count=Count('boards')))
         return render(request, self.template_name, {'groups': groups})
 
     def post(self, request):
@@ -481,10 +483,11 @@ class SharedBoardGroup(View):
         # Process join group form submission
         join_code = request.POST.get('join_code')
         if not join_code:
-            messages.error(request, 35, _("Nie podano kodu dołączeniowego."), 'danger')
+            messages.error(request, _("Nie podano kodu dołączeniowego."), 'danger')
             return redirect('shared_board_groups')
 
-        group = BoardGroups.objects.filter(code=join_code).first()
+        # Do zarchiwizowanej grupy nie da sie dolaczyc, traktujemy ja jak nieistniejaca.
+        group = BoardGroups.objects.filter(code=join_code, archived_at__isnull=True).first()
         if not group:
             messages.add_message(request, 35, _("Nie znaleziono grupy o podanym kodzie."), 'danger')
             return redirect('shared_board_groups')

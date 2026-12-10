@@ -231,3 +231,38 @@ class CreateBoardInGroupTests(TestCase):
         html = self.client.get(reverse('my') + f'?group={self.group.group_id}').content.decode()
         self.assertIn(f'name="in_group" value="{self.group.group_id}"', html)
         self.assertIn('Nowa tablica w grupie 1A', html)
+
+
+class GroupMessagesAndArchiveTests(TestCase):
+    def setUp(self):
+        self.teacher = CustomUser.objects.create_user('n2', password='x', is_creator=True)
+        self.student = CustomUser.objects.create_user('u2', password='x')
+        self.group = BoardGroups.objects.create(class_name='3C', class_year=2026, owner=self.teacher)
+        self.group.users.add(self.student)
+
+    def message_texts(self, resp):
+        return [str(m) for m in resp.context['messages']]
+
+    def test_missing_join_code_shows_text_not_level(self):
+        self.client.force_login(self.student)
+        resp = self.client.post(reverse('shared_board_groups'), {'join_code': ''}, follow=True)
+        self.assertEqual(self.message_texts(resp), ['Nie podano kodu dołączeniowego.'])
+
+    def test_missing_group_data_shows_text_not_level(self):
+        self.client.force_login(self.teacher)
+        resp = self.client.post(reverse('my_board_groups'),
+                                {'_method': 'PUT', 'group_id': str(self.group.group_id)}, follow=True)
+        self.assertEqual(self.message_texts(resp), ['Nie podano wszystkich danych.'])
+
+    def test_archived_group_is_hidden_from_student(self):
+        self.group.archive()
+        self.client.force_login(self.student)
+        resp = self.client.get(reverse('shared_board_groups'))
+        self.assertNotIn(self.group, list(resp.context['groups']))
+
+    def test_cannot_join_archived_group(self):
+        self.group.archive()
+        other = CustomUser.objects.create_user('u3', password='x')
+        self.client.force_login(other)
+        self.client.post(reverse('shared_board_groups'), {'join_code': self.group.code})
+        self.assertFalse(self.group.users.filter(pk=other.pk).exists())
