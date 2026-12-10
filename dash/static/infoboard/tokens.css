@@ -1,0 +1,235 @@
+/* INFOBoard - tokeny design systemu.
+   Kolor marki (akcent) to niebieski. Neutralne szarosci sa lekko chlodne, zeby calosc
+   czytala sie jako jeden ton z akcentem. Statusy zachowuja semantyke koloru:
+   blad czerwony, ostrzezenie pomaranczowe, sukces zielony.
+   Motyw (jasny/ciemny) i kolor przewodni wybiera uzytkownik w ustawieniach konta:
+   atrybuty data-theme i data-accent na <html>. Domyslnie: jasny, niebieski. */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f4f6fa;
+  --surface-hover: #eef2f7;
+  --border: #e1e6ee;
+  --border-strong: #7d8899;
+  --ink: #121722;
+  --ink-2: #2b3342;
+  --muted: #545f70;
+
+  --blue-50: #f4f8fb;
+  --blue-100: #e7eff8;
+  --blue-200: #d2e0f1;
+  --blue-300: #a7c4e9;
+  --blue-600: #2e6cbe;
+  --blue-700: #225599;
+  --blue-800: #194278;
+
+  --on-accent: #ffffff;
+  --accent: var(--blue-600);
+  --accent-hover: var(--blue-700);
+  --accent-press: var(--blue-800);
+  --accent-soft: var(--blue-100);
+  --accent-faint: var(--blue-50);
+  --accent-tint: var(--blue-200);
+  --accent-text: var(--blue-700);
+  --focus-ring: var(--blue-600);
+
+  --success: #236140;
+  --success-bg: #e1f2e7;
+  --success-border: #9fd3b2;
+  --info: var(--ink-2);
+  --info-bg: var(--surface-sunken);
+  --warning: #b44b00;
+  --warning-bg: #fff3e8;
+  --warning-border: #d35a00;
+  --on-warning: var(--bg);
+  --danger: #b31b25;
+  --danger-bg: #fdecec;
+  --danger-border: var(--danger);
+  --danger-hover: #8f151d;
+  --on-danger: var(--bg);
+
+  --overlay: rgba(12, 16, 24, 0.32);
+  --shadow-soft: 0px 1px 2px 0px rgba(12, 16, 24, 0.05);
+  --shadow-nav: 0px 4px 15px 0px rgba(12, 16, 24, 0.08);
+  --shadow-card: 2px 4px 15px 0px rgba(12, 16, 24, 0.14);
+  --shadow-bento: 2px 4px 15px 0px rgba(12, 16, 24, 0.20);
+  --shadow-hero: 2px 4px 40px 0px rgba(12, 16, 24, 0.20);
+  --shadow-deep: 2px 4px 15px 0px rgba(12, 16, 24, 0.30);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e121a;
+  --surface: #141a24;
+  --surface-raised: #1a2230;
+  --surface-sunken: #0a0e15;
+  --surface-hover: #1d2633;
+  --border: #283142;
+  --border-strong: #6d7a8f;
+  --ink: #edf1f7;
+  --ink-2: #cfd6e2;
+  --muted: #9fa9b9;
+
+  --blue-50: #121d2c;
+  --blue-100: #172b46;
+  --blue-200: #1f3e67;
+  --blue-300: #2c5689;
+  --blue-600: #a7c4e9;
+  --blue-700: #bdd4f1;
+  --blue-800: #d4e4f8;
+
+  --on-accent: #0b1420;
+  --accent: var(--blue-600);
+  --accent-hover: var(--blue-700);
+  --accent-press: var(--blue-800);
+  --accent-soft: var(--blue-100);
+  --accent-faint: var(--blue-50);
+  --accent-tint: var(--blue-200);
+  --accent-text: var(--blue-700);
+  --focus-ring: var(--blue-600);
+
+  --success: #a3dfba;
+  --success-bg: #163024;
+  --success-border: #2b6046;
+  --info: var(--ink-2);
+  --info-bg: var(--surface-sunken);
+  --warning: #e09348;
+  --warning-bg: #3a2616;
+  --warning-border: #e09348;
+  --on-warning: var(--bg);
+  --danger: #f28b82;
+  --danger-bg: #3a1b1c;
+  --danger-border: var(--danger);
+  --danger-hover: #f7a9a2;
+  --on-danger: var(--bg);
+
+  --overlay: rgba(0, 0, 0, 0.6);
+  --shadow-soft: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
+  --shadow-nav: 0px 4px 15px 0px rgba(0, 0, 0, 0.45);
+  --shadow-card: 2px 4px 15px 0px rgba(0, 0, 0, 0.5);
+  --shadow-bento: 2px 4px 15px 0px rgba(0, 0, 0, 0.55);
+  --shadow-hero: 2px 4px 40px 0px rgba(0, 0, 0, 0.6);
+  --shadow-deep: 2px 4px 24px 0px rgba(0, 0, 0, 0.7);
+}
+
+/* kolory przewodnie (akcent); niebieski jest domyslny i nie wymaga atrybutu */
+[data-accent="violet"] {
+  --accent: #7f54c9;
+  --accent-hover: #6738ba;
+  --accent-press: #502a93;
+  --accent-soft: #f0ecf8;
+  --accent-faint: #f8f7fc;
+  --accent-tint: #e3dbf1;
+  --accent-text: #6738ba;
+  --focus-ring: #7f54c9;
+}
+[data-theme="dark"][data-accent="violet"] {
+  --accent: #cbbae9;
+  --accent-hover: #d9ccf0;
+  --accent-press: #e7dff7;
+  --accent-soft: #332152;
+  --accent-faint: #211832;
+  --accent-tint: #492e79;
+  --accent-text: #d9ccf0;
+  --focus-ring: #cbbae9;
+}
+
+[data-accent="teal"] {
+  --accent: #2d767f;
+  --accent-hover: #225e64;
+  --accent-press: #19484e;
+  --accent-soft: #e1f1f2;
+  --accent-faint: #f2f9f9;
+  --accent-tint: #c6e4e7;
+  --accent-text: #225e64;
+  --focus-ring: #2d767f;
+}
+[data-theme="dark"][data-accent="teal"] {
+  --accent: #88cdd4;
+  --accent-hover: #a5dbe2;
+  --accent-press: #c4eaee;
+  --accent-soft: #162e31;
+  --accent-faint: #111f21;
+  --accent-tint: #1e4348;
+  --accent-text: #a5dbe2;
+  --focus-ring: #88cdd4;
+}
+
+[data-accent="rose"] {
+  --accent: #b44473;
+  --accent-hover: #91345b;
+  --accent-press: #722746;
+  --accent-soft: #f6ebf0;
+  --accent-faint: #fbf6f8;
+  --accent-tint: #eed9e2;
+  --accent-text: #91345b;
+  --focus-ring: #b44473;
+}
+[data-theme="dark"][data-accent="rose"] {
+  --accent: #e3b5c8;
+  --accent-hover: #ecc9d7;
+  --accent-press: #f4dde6;
+  --accent-soft: #441f2e;
+  --accent-faint: #2a171f;
+  --accent-tint: #622b42;
+  --accent-text: #ecc9d7;
+  --focus-ring: #e3b5c8;
+}
+
+[data-accent="green"] {
+  --accent: #2e7a50;
+  --accent-hover: #236140;
+  --accent-press: #1a4b31;
+  --accent-soft: #e1f2e7;
+  --accent-faint: #f2f9f4;
+  --accent-tint: #c6e6d2;
+  --accent-text: #236140;
+  --focus-ring: #2e7a50;
+}
+[data-theme="dark"][data-accent="green"] {
+  --accent: #86d1a3;
+  --accent-hover: #a3dfba;
+  --accent-press: #c3ecd2;
+  --accent-soft: #163024;
+  --accent-faint: #112019;
+  --accent-tint: #1e4532;
+  --accent-text: #a3dfba;
+  --focus-ring: #86d1a3;
+}
+
+:root {
+  /* spacing */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  /* radius */
+  --r-chip: 6px;
+  --r-card: 12px;
+  --r-card-lg: 16px;
+  --r-bento: 24px;
+  --r-pill: 9999px;
+  /* layout */
+  --content-max: 1180px;
+  --sidenav-w: 248px;
+  --topnav-h: 64px;
+  --touch-target: 44px;
+  /* typography */
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* motion */
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 240ms;
+}

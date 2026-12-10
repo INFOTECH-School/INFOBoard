@@ -205,6 +205,55 @@ def dump_content(content: JSONType, force_compression=False) -> Tuple[bytes, boo
         return compressed, True
     return val_bytes, False
 
+def prune_deleted_elements(elements: List[dict], ttl_msec: int, now_msec: int) -> List[dict]:
+    """
+    Usuwa z listy elementy Excalidraw zmazane dawniej niz ``ttl_msec`` temu.
+
+    Zmazane elementy (``isDeleted``) sa potrzebne tylko chwilowo, zeby inni klienci mogli
+    zsynchronizowac usuniecie. Elementy bez pola ``updated`` traktujemy jako stare.
+    """
+    cutoff = now_msec - ttl_msec
+    return [
+        e for e in elements
+        if not e.get('isDeleted') or (e.get('updated') or 0) >= cutoff
+    ]
+
+
+def merge_elements(stored: List[dict], incoming: List[dict]) -> List[dict]:
+    """
+    Scala zapisane elementy tablicy z elementami przeslanymi przez klienta.
+
+    Klient wysyla stan swojej sceny. Elementow, ktorych w nim brakuje, klient po prostu jeszcze
+    nie zna (dodal je ktos inny, np. agent, a klient nie dostal jeszcze zmiany) - Excalidraw nie
+    usuwa elementow ze sceny inaczej niz flaga ``isDeleted``. Dlatego takie elementy zostaja,
+    wstawione za swoim poprzednikiem z zapisanej listy (kolejnosc to os Z).
+    Elementy obecne w obu listach bierzemy od klienta (kontrole wersji robi wywolujacy).
+    """
+    incoming_ids = {e['id'] for e in incoming}
+    # brakujace elementy przypinamy do ostatniego elementu zapisanej listy, ktory klient zna
+    # (None = poczatek sceny); O(n) niezaleznie od liczby brakujacych
+    after: Dict[Optional[str], List[dict]] = {}
+    anchor = None
+    for element in stored:
+        if element['id'] in incoming_ids:
+            anchor = element['id']
+        else:
+            after.setdefault(anchor, []).append(element)
+    if not after:
+        return list(incoming)
+
+    result = list(after.get(None, []))
+    for element in incoming:
+        result.append(element)
+        result.extend(after.get(element['id'], []))
+    return result
+
+
+def referenced_file_ids(elements: Iterable[dict]) -> set:
+    """ID plikow (obrazkow) uzywanych przez niezmazane elementy."""
+    return {e['fileId'] for e in elements if e.get('fileId') and not e.get('isDeleted')}
+
+
 class HasCompressionInformation(Protocol):
     compressed_size: int
     uncompressed_size: int

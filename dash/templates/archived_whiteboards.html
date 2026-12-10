@@ -1,198 +1,119 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load ui %}
 
-{% block site_name %}Archiwum Tablic{% endblock %}
+{% block title %}Archiwum tablic{% endblock %}
+{% block site_name %}Archiwum tablic{% endblock %}
+{% block site_desc %}<p class="ui-pagehead__desc">Zarchiwizowane tablice nie są widoczne dla uczniów. Przywróć je, gdy znów będą potrzebne.</p>{% endblock %}
 {% block site_actions %}
-  <div class="d-flex flex-column flex-md-row gap-2 align-items-stretch align-items-md-center w-100">
-    <div class="input-group" style="max-width:420px;">
-      <span class="input-group-text" id="searchIcon" title="Szukaj tablic">
-        <i class="fas fa-search"></i>
-      </span>
-      <input
-        id="boardSearch"
-        type="search"
-        class="form-control"
-        placeholder="Szukaj w archiwum…"
-        aria-label="Szukaj tablic"
-        aria-describedby="searchIcon"
-      >
-      <button id="clearSearch" class="btn btn-outline-secondary" type="button" title="Wyczyść">
-        <i class="fas fa-times"></i>
-      </button>
+  {% if tables %}
+  <div class="ib-search">
+    <span class="ib-search__ico">{% icon "search" %}</span>
+    <input id="boardSearch" class="ui-input" type="search" placeholder="Szukaj w archiwum…" aria-label="Szukaj w archiwum" autocomplete="off">
+    <button id="clearSearch" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain ib-search__clear" type="button">{% icon "close" label="Wyczyść wyszukiwanie" %}</button>
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if tables %}
+  <div id="cards" class="ib-grid">
+    {% for board in tables %}
+      <article class="ui-card ib-tile" data-search="{{ board.user_room_name|lower }}">
+        <div class="ib-tile__top">
+          <div class="ib-tile__titles">
+            <h2 class="ib-tile__title" data-search-title>{{ board.user_room_name }}</h2>
+            <div class="ib-tile__chips"><span class="ui-badge ui-badge--neutral">{% icon "archive" %}W archiwum</span></div>
+          </div>
+          <details class="ib-menu">
+            <summary class="ui-iconbtn ui-iconbtn--md">{% icon "more" label="Akcje tablicy" %}</summary>
+            <div class="ib-menu__list">
+              <button class="ib-menu__item" type="button" data-modal-open="#restoreBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "refresh" %}Przywróć</button>
+              <div class="ib-menu__sep"></div>
+              <button class="ib-menu__item ib-menu__item--danger" type="button" data-modal-open="#deleteBoardModal"
+                      data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "trash" %}Usuń trwale</button>
+            </div>
+          </details>
+        </div>
+        <div class="ib-tile__meta">
+          <span>Zarchiwizowano <b class="ui-num">{{ board.archived_at|date:"d.m.Y, H:i" }}</b></span>
+          <span>Utworzono <span class="ui-num">{{ board.created_at|date:"d.m.Y" }}</span></span>
+        </div>
+        <div class="ib-tile__foot">
+          <button class="ui-btn ui-btn--soft ui-btn--sm" type="button" data-modal-open="#restoreBoardModal"
+                  data-board-id="{{ board.room_name }}" data-board-name="{{ board.user_room_name }}">{% icon "refresh" %}Przywróć</button>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ui-card ui-empty">
+    <span class="ui-empty__glyph">{% icon "archive" %}</span>
+    <p class="ui-empty__title">Archiwum jest puste</p>
+    <p class="ui-empty__text">Tablice, które zarchiwizujesz, pojawią się tutaj.</p>
+    <div class="ui-empty__action">
+      <a class="ui-btn ui-btn--secondary ui-btn--md" href="{% url 'my' %}">{% icon "board" %}Moje tablice</a>
     </div>
   </div>
-{% endblock %}
-{% block content %}
-  <div id="cards" class="row" style="overflow-y: scroll;height: 70vh;">
-    {% if tables %}
-      {% for board in tables %}
-        <div class="col-md-6 col-xl-3 mb-4" data-board-name="{{ board.user_room_name|lower }}">
-          <div class="card shadow border-left-warning py-2">
-            <div class="card-header d-flex justify-content-between align-items-center gap-2" style="background: transparent;">
-              <span class="text-primary fw-bold m-0 board-title">
-                {{ board.user_room_name }}
-              </span>
-              <div class="dropdown no-arrow">
-                <button class="btn btn-link btn-sm dropdown-toggle" aria-expanded="false" data-bs-toggle="dropdown" type="button">
-                  <i class="fas fa-ellipsis-v text-gray-400"></i>
-                </button>
-                <div class="dropdown-menu shadow dropdown-menu-end animated--fade-in">
-                  <p class="text-center dropdown-header">Akcje</p>
-                  <a class="dropdown-item restore-board" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#restoreBoardModal">
-                    Przywróć
-                  </a>
-                  <div class="dropdown-divider"></div>
-                  <a class="dropdown-item delete-board" href="#"
-                     data-board-id="{{ board.room_name }}"
-                     data-board-name="{{ board.user_room_name }}"
-                     data-bs-toggle="modal"
-                     data-bs-target="#deleteBoardModal">
-                    Usuń trwale
-                  </a>
-                </div>
-              </div>
-            </div>
-            <div class="card-body" style="background: transparent;">
-              <div class="row g-0 align-items-center">
-                <div class="col me-2">
-                  <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                    <span class="d-lg-flex justify-content-lg-start">Zarchiwizowano:&nbsp;<b>{{ board.archived_at }}</b></span>
-                    <span class="d-lg-flex justify-content-lg-start">Utworzono: {{ board.created_at }}</span>
-                  </div>
-                  <div class="text-dark fw-bold h5 mb-0">
-                    <hr>
-                    <button class="btn btn-success restore-board" type="button"
-                            data-board-id="{{ board.room_name }}"
-                            data-board-name="{{ board.user_room_name }}"
-                            data-bs-toggle="modal"
-                            data-bs-target="#restoreBoardModal">Przywróć</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      {% endfor %}
-    {% else %}
-      <div class="col-md-6 col-xl-3 mb-4">
-        <div class="card shadow border-left-secondary py-2">
-          <div class="card-header d-flex justify-content-between align-items-center" style="background: transparent;">
-            <span class="text-primary fw-bold m-0">Archiwum jest puste</span>
-          </div>
-          <div class="card-body" style="background: transparent;">
-            <div class="row g-0 align-items-center">
-              <div class="col me-2">
-                <div class="text-uppercase text-primary fw-bold text-xs mb-1">
-                  <span class="d-lg-flex justify-content-lg-start">Zarchiwizowane tablice pojawią się tutaj</span>
-                </div>
-                <div class="text-dark fw-bold h5 mb-0">
-                  <hr>
-                  <a href="{% url 'my' %}"><button class="btn btn-primary" type="button">Moje Tablice</button></a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    {% endif %}
-  </div>
+  {% endif %}
 {% endblock %}
 
 {% block modals %}
-  <!-- Modal: Potwierdzenie przywrócenia tablicy -->
-  <div class="modal fade" id="restoreBoardModal" tabindex="-1" aria-labelledby="restoreBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="restoreBoardModalLabel">Przywracanie tablicy</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'archived' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <p>Czy na pewno chcesz przywrócić tablicę <strong id="restoreModalBoardName"></strong>? Wróci ona na listę „Moje Tablice".</p>
-            <input type="hidden" name="room_name" id="restoreModalBoardId" value="">
-            <input type="hidden" name="_method" value="RESTORE">
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-success">Przywróć</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="restoreBoardModal" aria-labelledby="restoreBoardModalLabel">
+    <form method="POST" action="{% url 'archived' %}">
+      {% csrf_token %}
+      <input type="hidden" name="room_name" id="restoreModalBoardId" value="">
+      <input type="hidden" name="_method" value="RESTORE">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="restoreBoardModalLabel">Przywrócić tablicę?</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <p>Tablica <strong id="restoreModalBoardName"></strong> wróci na listę „Moje tablice”.</p>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Przywróć</button>
+      </div>
+    </form>
+  </dialog>
 
-  <!-- Modal: Potwierdzenie trwałego usunięcia tablicy -->
-  <div class="modal fade" id="deleteBoardModal" tabindex="-1" aria-labelledby="deleteBoardModalLabel" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="deleteBoardModalLabel">Trwałe usunięcie tablicy</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Zamknij"></button>
-        </div>
-        <form method="POST" action="{% url 'archived' %}">
-          {% csrf_token %}
-          <div class="modal-body">
-            <p>Czy na pewno chcesz <strong>trwale usunąć</strong> tablicę <strong id="modalBoardName"></strong>? Tej operacji nie można cofnąć.</p>
-            <input type="hidden" name="room_name" id="modalBoardId" value="">
-            <input type="hidden" name="_method" value="DELETE">
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Anuluj</button>
-            <button type="submit" class="btn btn-danger">Usuń trwale</button>
-          </div>
-        </form>
+  <dialog class="ui-modal" id="deleteBoardModal" aria-labelledby="deleteBoardModalLabel">
+    <form method="POST" action="{% url 'archived' %}">
+      {% csrf_token %}
+      <input type="hidden" name="room_name" id="modalBoardId" value="">
+      <input type="hidden" name="_method" value="DELETE">
+      <div class="ui-modal__head">
+        <h2 class="ui-modal__title" id="deleteBoardModalLabel">Usunąć tablicę na zawsze?</h2>
+        <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
       </div>
-    </div>
-  </div>
+      <div class="ui-modal__body">
+        <p>Tablica <strong id="modalBoardName"></strong> zostanie trwale usunięta razem z całą zawartością. Tej operacji nie można cofnąć.</p>
+      </div>
+      <div class="ui-modal__foot">
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+        <button type="submit" class="ui-btn ui-btn--danger ui-btn--md">Usuń trwale</button>
+      </div>
+    </form>
+  </dialog>
 {% endblock %}
 
 {% block extra_script %}
-  <script>
-    // Modal: Restore Board
-    var restoreBoardModal = document.getElementById('restoreBoardModal');
-    restoreBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      restoreBoardModal.querySelector('#restoreModalBoardName').textContent = button.getAttribute('data-board-name');
-      restoreBoardModal.querySelector('#restoreModalBoardId').value = button.getAttribute('data-board-id');
+<script>
+  (function () {
+    function on(id, fn) {
+      var m = document.getElementById(id);
+      if (m) m.addEventListener('modal:show', function (e) { fn(m, e.relatedTarget); });
+    }
+    on('restoreBoardModal', function (m, b) {
+      m.querySelector('#restoreModalBoardName').textContent = b.dataset.boardName;
+      m.querySelector('#restoreModalBoardId').value = b.dataset.boardId;
     });
-
-    // Modal: Delete Board (permanent)
-    var deleteBoardModal = document.getElementById('deleteBoardModal');
-    deleteBoardModal.addEventListener('show.bs.modal', function (event) {
-      var button = event.relatedTarget;
-      deleteBoardModal.querySelector('#modalBoardName').textContent = button.getAttribute('data-board-name');
-      deleteBoardModal.querySelector('#modalBoardId').value = button.getAttribute('data-board-id');
+    on('deleteBoardModal', function (m, b) {
+      m.querySelector('#modalBoardName').textContent = b.dataset.boardName;
+      m.querySelector('#modalBoardId').value = b.dataset.boardId;
     });
-  </script>
-
-  <script>
-    (function () {
-      const input = document.getElementById('boardSearch');
-      const clearBtn = document.getElementById('clearSearch');
-      const grid = document.getElementById('cards');
-      if (!grid) return;
-      const cards = Array.from(grid.querySelectorAll('[data-board-name]'));
-
-      const norm = s => (s || '')
-        .toString().toLowerCase().normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '').trim();
-
-      function applyFilter(qRaw) {
-        const q = norm(qRaw);
-        cards.forEach(card => {
-          const hay = norm(card.getAttribute('data-board-name'));
-          card.style.display = (!q || hay.includes(q)) ? '' : 'none';
-        });
-      }
-
-      input?.addEventListener('input', () => applyFilter(input.value));
-      clearBtn?.addEventListener('click', () => { input.value = ''; input.focus(); applyFilter(''); });
-    })();
-  </script>
+    window.ibAttachSearch('boardSearch', 'clearSearch', 'cards', 'Brak tablic o takiej nazwie w archiwum');
+  })();
+</script>
 {% endblock %}

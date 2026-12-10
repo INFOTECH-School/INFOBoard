@@ -16,4 +16,7 @@ urlpatterns = [
     path('manage_group_boards', views.manage_group_boards, name='manage_group_boards'),
     path('manage_group_users', views.manage_group_users, name='manage_group_users'),
     path('get-group-users/<uuid:group_id>/', views.get_group_users, name='get_group_users'),
+    path('settings', views.SettingsView.as_view(), name='settings'),
+    path('settings/tokens/<int:token_id>/reveal', views.reveal_token, name='reveal_token'),
+    path('integrations', views.integrations_redirect, name='integrations'),
 ]

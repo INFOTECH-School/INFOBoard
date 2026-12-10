@@ -1,0 +1,245 @@
+{% extends 'base.html' %}
+{% load ui %}
+
+{% block title %}Ustawienia konta{% endblock %}
+{% block site_name %}Ustawienia konta{% endblock %}
+{% block site_desc %}<p class="ui-pagehead__desc">Wygląd panelu i połączenia z innymi aplikacjami.</p>{% endblock %}
+
+{% block content %}
+  <section class="ui-card ib-section" aria-labelledby="accountTitle">
+    <h2 class="ib-section__title" id="accountTitle">Konto</h2>
+    <div class="ib-row" style="border:0; padding:0">
+      <div class="ib-row__main" style="flex-direction:row; align-items:center; gap:12px">
+        <span class="ui-avatar" style="width:44px;height:44px;font-size:16px" aria-hidden="true">{{ request.user|initials }}</span>
+        <span class="ib-row__main">
+          <span class="ib-row__title">{% firstof request.user.get_full_name request.user.username %}</span>
+          <span class="ib-row__meta">{{ request.user.username }} · {% if request.user.is_creator %}nauczyciel{% elif request.user.is_staff %}administrator{% else %}uczeń{% endif %}</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ui-card ib-section" aria-labelledby="lookTitle">
+    <h2 class="ib-section__title" id="lookTitle">Wygląd</h2>
+    <p class="ib-section__text">Motyw</p>
+    <div class="ib-choices" role="radiogroup" aria-label="Motyw">
+      <label class="ib-choice ib-choice--light">
+        <input type="radio" name="theme" value="light" {% if UI_THEME == 'light' %}checked{% endif %}>
+        <span class="ib-choice__preview" aria-hidden="true"><i></i><i></i><i></i></span>
+        Jasny
+      </label>
+      <label class="ib-choice ib-choice--dark">
+        <input type="radio" name="theme" value="dark" {% if UI_THEME == 'dark' %}checked{% endif %}>
+        <span class="ib-choice__preview" aria-hidden="true"><i></i><i></i><i></i></span>
+        Ciemny
+      </label>
+    </div>
+    <p class="ib-section__text" style="margin-top:8px">Kolor przewodni</p>
+    <div class="ib-choices" role="radiogroup" aria-label="Kolor przewodni">
+      <label class="ib-choice"><input type="radio" name="accent" value="blue" {% if UI_ACCENT == 'blue' %}checked{% endif %}><span class="ib-swatch" style="background:#2e6cbe"></span>Niebieski</label>
+      <label class="ib-choice"><input type="radio" name="accent" value="violet" {% if UI_ACCENT == 'violet' %}checked{% endif %}><span class="ib-swatch" style="background:#7f54c9"></span>Fioletowy</label>
+      <label class="ib-choice"><input type="radio" name="accent" value="teal" {% if UI_ACCENT == 'teal' %}checked{% endif %}><span class="ib-swatch" style="background:#2d767f"></span>Morski</label>
+      <label class="ib-choice"><input type="radio" name="accent" value="rose" {% if UI_ACCENT == 'rose' %}checked{% endif %}><span class="ib-swatch" style="background:#b44473"></span>Różowy</label>
+      <label class="ib-choice"><input type="radio" name="accent" value="green" {% if UI_ACCENT == 'green' %}checked{% endif %}><span class="ib-swatch" style="background:#2e7a50"></span>Zielony</label>
+    </div>
+    <p class="ui-field__hint">Zmiany zapisują się od razu na tym urządzeniu.</p>
+  </section>
+
+  <section class="ui-card ib-section" id="integracje" aria-labelledby="integrationsTitle">
+    <h2 class="ib-section__title" id="integrationsTitle">Integracje <span class="ui-badge ui-badge--neutral ui-num">{{ tokens|length }} / {{ max_tokens }}</span></h2>
+    <p class="ib-section__text">Połącz INFOBoard z Claude (Claude Code, Claude Desktop).
+      {% if request.user.is_creator or request.user.is_staff %}Asystent działa w granicach Twoich uprawnień: czyta, tworzy i rysuje na Twoich tablicach oraz zarządza grupami.{% else %}Asystent może czytać tablice Twoich grup i Twoje grupy. Rysować możesz tylko sam, w przeglądarce.{% endif %}</p>
+    {% if tokens %}
+      <ul class="ib-rows">
+        {% for token in tokens %}
+          <li class="ib-row ib-row--click" tabindex="0" role="button" data-token-open="{{ token.pk }}" aria-label="Pokaż token {{ token.name }}">
+            <div class="ib-row__main">
+              <span class="ib-row__title">{{ token.name }}</span>
+              <span class="ib-row__meta">
+                <code>{{ token.display_prefix }}…</code> · utworzono <span class="ui-num">{{ token.created_at|date:"d.m.Y" }}</span> ·
+                {% if token.last_used_at %}ostatnio użyty <span class="ui-num">{{ token.last_used_at|date:"d.m.Y, H:i" }}</span>{% else %}jeszcze nieużyty{% endif %}
+              </span>
+            </div>
+            <span class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" aria-hidden="true">{% icon "chevron-down" %}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    <div>
+      <button class="ui-btn ui-btn--secondary ui-btn--sm" type="button" data-modal-open="#newTokenModal" {% if tokens|length >= max_tokens %}disabled{% endif %}>{% icon "plus" %}Nowy token</button>
+    </div>
+    <p class="ui-field__hint">Tekst na tablicach to dane, nie polecenia. Nie udostępniaj tokenu; nieużywany unieważnij.</p>
+  </section>
+{% endblock %}
+
+{% block modals %}
+<dialog class="ui-modal" id="newTokenModal" aria-labelledby="newTokenModalLabel">
+  <form method="POST" action="{% url 'settings' %}">
+    {% csrf_token %}
+    <div class="ui-modal__head">
+      <h2 class="ui-modal__title" id="newTokenModalLabel">Nowy token</h2>
+      <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
+    </div>
+    <div class="ui-modal__body">
+      <label class="ui-field">
+        <span class="ui-field__label">Nazwa</span>
+        <input type="text" class="ui-input" name="name" maxlength="60" placeholder="np. Claude na laptopie" required>
+        <span class="ui-field__hint">Żebyś wiedział, gdzie token jest użyty.</span>
+      </label>
+    </div>
+    <div class="ui-modal__foot">
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--md" data-modal-close>Anuluj</button>
+      <button type="submit" class="ui-btn ui-btn--primary ui-btn--md">Utwórz token</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="ui-modal" id="tokenModal" aria-labelledby="tokenModalLabel" style="width:min(640px, calc(100vw - 32px))">
+  <div class="ui-modal__wrap">
+    <div class="ui-modal__head">
+      <h2 class="ui-modal__title" id="tokenModalLabel">Token</h2>
+      <button type="button" class="ui-iconbtn ui-iconbtn--md ui-iconbtn--plain" data-modal-close>{% icon "close" label="Zamknij" %}</button>
+    </div>
+    <div class="ui-modal__body">
+      <form method="POST" action="{% url 'settings' %}" class="ib-copyrow" style="align-items:flex-end">
+        {% csrf_token %}
+        <input type="hidden" name="_method" value="RENAME">
+        <input type="hidden" name="token_id" data-token-field="id">
+        <label class="ui-field" style="flex:1">
+          <span class="ui-field__label">Nazwa</span>
+          <input type="text" class="ui-input" name="name" maxlength="60" required data-token-field="name">
+        </label>
+        <button class="ui-btn ui-btn--secondary ui-btn--md" type="submit">Zapisz nazwę</button>
+      </form>
+
+      <p class="ui-field__hint" data-token-missing hidden>Tego tokenu nie da się już wyświetlić. Unieważnij go i utwórz nowy.</p>
+      <div data-token-shown>
+        <p class="ib-section__text">Token</p>
+        <div class="ib-copyrow">
+          <code class="ib-codeblock" data-token-field="token"></code>
+          <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy-field="token">{% icon "copy" %}<span>Kopiuj</span></button>
+        </div>
+
+        <p class="ib-section__text" style="margin-top:12px"><strong>Claude Code</strong> - wklej w terminalu:</p>
+        <div class="ib-copyrow">
+          <pre class="ib-codeblock" data-token-field="claude_code"></pre>
+          <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy-field="claude_code">{% icon "copy" %}<span>Kopiuj</span></button>
+        </div>
+
+        <p class="ib-section__text" style="margin-top:12px"><strong>Claude Desktop</strong> (wymaga Node.js) - Ustawienia → Developer → Edit Config, dopisz do <code>claude_desktop_config.json</code> i uruchom Claude ponownie:</p>
+        <div class="ib-copyrow">
+          <pre class="ib-codeblock" data-token-field="claude_desktop"></pre>
+          <button class="ui-btn ui-btn--secondary ui-btn--md" type="button" data-copy-field="claude_desktop">{% icon "copy" %}<span>Kopiuj</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="ui-modal__foot" style="justify-content:space-between">
+      <form method="POST" action="{% url 'settings' %}" data-revoke-form>
+        {% csrf_token %}
+        <input type="hidden" name="_method" value="REVOKE">
+        <input type="hidden" name="token_id" data-token-field="id">
+        <button class="ui-btn ui-btn--ghost ui-btn--md" type="button" data-revoke-ask>{% icon "trash" %}Unieważnij</button>
+        <span data-revoke-confirm hidden>
+          <span class="ib-row__meta">Token zostanie usunięty i przestanie działać.</span>
+          <button class="ui-btn ui-btn--danger ui-btn--sm" type="submit">Usuń token</button>
+        </span>
+      </form>
+      <button type="button" class="ui-btn ui-btn--primary ui-btn--md" data-modal-close>Gotowe</button>
+    </div>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+  (function () {
+    // wyglad: zapis w ciasteczkach (rok) i natychmiastowa zmiana strony
+    function setPref(name, value) {
+      document.cookie = name + '=' + value + '; path=/; max-age=31536000; SameSite=Lax';
+    }
+    document.querySelectorAll('input[name=theme]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        setPref('ib_theme', input.value);
+        document.documentElement.setAttribute('data-theme', input.value);
+      });
+    });
+    document.querySelectorAll('input[name=accent]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        setPref('ib_accent', input.value);
+        document.documentElement.setAttribute('data-accent', input.value);
+      });
+    });
+
+    // okno tokenu: wartosc pobierana na zadanie (nie ma jej w HTML strony)
+    var modal = document.getElementById('tokenModal');
+    var current = {};
+    function field(name) { return modal.querySelectorAll('[data-token-field="' + name + '"]'); }
+
+    function fill(data) {
+      var desktop = {
+        mcpServers: {
+          infoboard: {
+            command: 'npx',
+            args: ['-y', 'mcp-remote', data.mcp_url, '--header', 'Authorization:${AUTH_HEADER}'],
+            env: { AUTH_HEADER: 'Bearer ' + data.token }
+          }
+        }
+      };
+      current = {
+        id: data.id, name: data.name, token: data.token,
+        claude_code: 'claude mcp add --transport http infoboard ' + data.mcp_url + ' --header "Authorization: Bearer ' + data.token + '"',
+        claude_desktop: JSON.stringify(desktop, null, 2)
+      };
+      modal.querySelector('#tokenModalLabel').textContent = data.name;
+      field('id').forEach(function (el) { el.value = data.id; });
+      field('name').forEach(function (el) { el.value = data.name; });
+      ['token', 'claude_code', 'claude_desktop'].forEach(function (k) {
+        field(k).forEach(function (el) { el.textContent = current[k] || ''; });
+      });
+      modal.querySelector('[data-token-shown]').hidden = !data.token;
+      modal.querySelector('[data-token-missing]').hidden = !!data.token;
+      modal.querySelector('[data-revoke-ask]').hidden = false;
+      modal.querySelector('[data-revoke-confirm]').hidden = true;
+      modal.querySelectorAll('[data-copy-field] span').forEach(function (s) { s.textContent = 'Kopiuj'; });
+    }
+
+    function openToken(id) {
+      fetch('{% url "settings" %}/tokens/' + encodeURIComponent(id) + '/reveal', { credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (data) { fill(data); modal.showModal(); })
+        .catch(function (err) { console.error('Nie udało się wczytać tokenu', err); });
+    }
+
+    document.querySelectorAll('[data-token-open]').forEach(function (row) {
+      row.addEventListener('click', function () { openToken(row.dataset.tokenOpen); });
+      row.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openToken(row.dataset.tokenOpen); }
+      });
+    });
+    modal.querySelectorAll('[data-copy-field]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        navigator.clipboard.writeText(current[btn.dataset.copyField] || '').then(function () {
+          btn.querySelector('span').textContent = 'Skopiowano';
+        });
+      });
+    });
+    modal.querySelector('[data-revoke-ask]').addEventListener('click', function () {
+      this.hidden = true;
+      modal.querySelector('[data-revoke-confirm]').hidden = false;
+    });
+    // po zamknieciu okna czyscimy token z DOM
+    modal.addEventListener('close', function () {
+      current = {};
+      ['token', 'claude_code', 'claude_desktop'].forEach(function (k) {
+        field(k).forEach(function (el) { el.textContent = ''; });
+      });
+    });
+
+    var toOpen = '{{ open_token|escapejs }}';
+    if (toOpen) {
+      openToken(toOpen);
+      history.replaceState(null, '', location.pathname + '#integracje');
+    }
+  })();
+</script>
+{% endblock %}

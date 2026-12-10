@@ -44,6 +44,22 @@ services:
       - maria
       - redis
 
+  # serwer MCP: integracja z Claude (Claude Code / Claude Desktop), patrz docs/14_integracja_mcp.md
+  mcp:
+    build:
+      context: ./mcp_server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8343:8000"
+    environment:
+      # adres API agentow widziany z kontenera MCP (nazwa i port uslugi aplikacji)
+      INFOBOARD_API_URL: "http://hyperchalk:8342/api/agent"
+      # TODO: publiczny adres INFOBoard i domena (musi byc w HC_ALLOWED_HOSTS)
+      INFOBOARD_PUBLIC_URL: "https://your.site"
+      INFOBOARD_API_HOST: "your.site"
+    depends_on:
+      - hyperchalk
+
   maria:
     image: mariadb:latest
     environment:

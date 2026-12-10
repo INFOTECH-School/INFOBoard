@@ -190,7 +190,7 @@ SOFT_VERSION = '1.0.0'
 NOW_YEAR = datetime.datetime.now().year
 
 LOGIN_URL = 'custom_login'
-LOGIN_REDIRECT_URL = '/my'
+LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = 'custom_login'
 
 AUTHENTICATION_BACKENDS = (
@@ -211,7 +211,7 @@ SOCIAL_AUTH_PIPELINE = (
     'social_core.pipeline.user.user_details',
 )
 
-SOCIAL_AUTH_LOGIN_REDIRECT_URL = '/my'
+SOCIAL_AUTH_LOGIN_REDIRECT_URL = '/'
 
 # NOTE: IMPORTANT. DO NOT REMOVE.
 finalize_settings(locals())

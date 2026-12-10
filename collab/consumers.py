@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 import uuid
 from asyncio import gather
 from collections import defaultdict
@@ -10,12 +11,14 @@ from typing import List, Optional, Set
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
+from django.db import transaction
 from django.utils.dateparse import parse_datetime
 from django.utils.timezone import now
 from faker import Faker
 
-from draw.utils import Chain, dump_content, user_id_for_room
-from draw.utils.auth import user_is_authenticated, user_is_authorized, user_is_staff
+from draw.utils import (Chain, dump_content, merge_elements, prune_deleted_elements, referenced_file_ids,
+                        user_id_for_room)
+from draw.utils.auth import ACCESS_EDIT, ACCESS_VIEW, async_room_access_level, user_is_staff
 from draw.utils.django_loaded import LoggingAsyncJsonWebsocketConsumer
 
 from . import models as m
@@ -26,8 +29,16 @@ create_record = database_sync_to_async(m.ExcalidrawLogRecord.objects.create)
 bulk_create_records = database_sync_to_async(m.ExcalidrawLogRecord.objects.bulk_create)
 upsert_room = database_sync_to_async(m.ExcalidrawRoom.objects.update_or_create)
 get_or_create_room = database_sync_to_async(m.ExcalidrawRoom.objects.get_or_create)
-auth_room = database_sync_to_async(
-    m.ExcalidrawRoom.objects.only("room_name", "tracking_enabled").get_or_create)
+
+
+@database_sync_to_async
+def get_existing_room(room_name: str) -> Optional[m.ExcalidrawRoom]:
+    """Pokoj o podanym ID albo None (takze dla niepoprawnego UUID). Nie tworzy nowych pokoi."""
+    try:
+        return m.ExcalidrawRoom.objects.get(room_name=uuid.UUID(str(room_name)))
+    except (ValueError, m.ExcalidrawRoom.DoesNotExist):
+        return None
+
 stored_pseudonym_for_user_in_room = database_sync_to_async(
     m.Pseudonym.stored_pseudonym_for_user_in_room)
 
@@ -44,10 +55,40 @@ def user_name(user):
     return user.username
 
 
+@database_sync_to_async
+def save_room_elements(room_name: str, elements: List[dict]) -> Optional[Set[str]]:
+    """
+    Scala i zapisuje elementy pokoju (patrz ``CollaborationConsumer.save_room``).
+
+    :returns: ID plikow uzywanych przez zapisane elementy albo None, gdy zapis pominieto
+    """
+    with transaction.atomic():
+        room, created = m.ExcalidrawRoom.objects.select_for_update().get_or_create(room_name=room_name)
+        stored = [] if created else room.elements
+        stored_versions = {e['id']: e['version'] for e in stored}
+
+        for e in elements:
+            if stored_versions.get(e['id'], -1) > e['version']:
+                return None
+
+        merged = merge_elements(stored, elements)
+        differences = created or len(merged) != len(stored) or any(
+            stored_versions.get(e['id'], -1) < e['version'] for e in elements)
+        if not differences:
+            return None
+
+        merged = prune_deleted_elements(merged, settings.DELETED_ELEMENTS_TTL_MSEC, int(time.time() * 1000))
+        room._elements, _ = dump_content(merged, force_compression=True)
+        room.save(update_fields=['_elements', 'last_update'])
+        return referenced_file_ids(merged)
+
+
 class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
     allowed_eventtypes = {
         'collaborator_change', 'elements_changed',
         'save_room', 'full_sync', 'files_added'}
+    # zdarzenia zmieniajace tablice - niedozwolone dla uzytkownikow "tylko do odczytu"
+    write_eventtypes = {'elements_changed', 'save_room', 'full_sync', 'files_added'}
     channel_layer_namespace = 'draw_room_'
 
     def create_task(self, coro, *, name=None):
@@ -74,31 +115,29 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
         self.kwargs = self.scope['url_route']['kwargs']
         self.user: m.CustomUser = self.scope['user']
         self.room_name = self.kwargs['room_name']
-        room, _ = await auth_room(room_name=self.room_name)
-        self.tracking_enabled = room.tracking_enabled
+        self.joined = False
+        self.read_only = True
 
-        authenticated, authorized = await gather(
-            user_is_authenticated(self.user),
-            user_is_authorized(self.user, room, self.scope.get("session")))
-        if (not settings.ALLOW_ANONYMOUS_VISITS
-            and self.room_name not in settings.PUBLIC_ROOMS
-            and not authenticated
-            and not authorized
-        ):
-            _, username = await gather(
-                super().connect(),
-                user_name(self.user)
-            )
-            who = 'Someone' if not authenticated else username
-            reason = (
-                'anonymous visits are disallowed.'
-                if not authenticated
-                else 'this user is not allowed to access the room.')
+        room = await get_existing_room(self.room_name)
+        access = await async_room_access_level(self.user, room) if room is not None else None
+        if room is not None and access is None and (
+                settings.ALLOW_ANONYMOUS_VISITS or self.room_name in settings.PUBLIC_ROOMS):
+            access = ACCESS_EDIT
+
+        if access is None:
             logger.warning(
-                '%(who)s tried to enter room %(room)s without logging in, but %(reason)s',
-                {'who': who, 'room': self.room_name, 'reason': reason})
+                '%(who)s tried to enter room %(room)s without permission.',
+                {'who': (await user_name(self.user)) or 'Someone',
+                 'room': self.room_name})
+            # klient po otrzymaniu login_required konczy sesje; kod 3000 = brak autoryzacji.
+            # samo wywolanie self.disconnect() NIE zamyka gniazda, dlatego close().
+            await super().connect()
             await self.send_json({'eventtype': 'login_required'})
-            return await self.disconnect(3000)
+            return await self.close(code=3000)
+
+        self.read_only = access == ACCESS_VIEW
+        self.tracking_enabled = room.tracking_enabled
+        self.room_name = str(room.room_name)
 
         self.user_room_id = (await stored_pseudonym_for_user_in_room(self.user, room)) \
             if self.user.id is not None \
@@ -106,6 +145,7 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         connect = await super().connect()
+        self.joined = True
 
         if self.tracking_enabled:
             # the record can be created some time around here. we don't need to wait for that. but this
@@ -123,13 +163,26 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
         return connect
 
+    async def receive_json(self, content, *args, **kwargs):
+        """
+        Odrzuca wiadomosci od klientow bez dostepu oraz zmiany tablicy od uzytkownikow,
+        ktorzy moga ja tylko ogladac.
+        """
+        if not getattr(self, 'joined', False):
+            return None
+        if self.read_only and content.get('eventtype') in self.write_eventtypes:
+            logger.warning('read-only user tried to send %s to room %s',
+                           content.get('eventtype'), self.room_name)
+            return None
+        return await super().receive_json(content, *args, **kwargs)
+
     async def disconnect(self, code):
         """
         Notify all collaborators if a client left, so they
         can remove it from their collaborator list, too.
         """
         disconnect = await super().disconnect(code)
-        if code != 3000:
+        if getattr(self, 'joined', False):
             # it is not mandatory to wait for these. it just needs
             # to be done at some point in the near future.
             self.create_task(self.notify_collaborators_about_leaving())
@@ -235,47 +288,22 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
 
     async def save_room(self, room_name, elements, **kwargs):
         """
-        Saves the room if all submitted elements have a newer or equal version than the saved version.
+        Zapisuje stan tablicy przeslany przez klienta.
 
-        If a submitted element happens to have an older version number than an already stored
-        version of the element, nothing will be done. It is assumed, taht the clients submit
-        storage requests often enogh so that not too much data will be lost if this happens.
-        This is because the author wants the element reconciliation always to be executed on
-        the client side and not both, the client and the server. The clients should instead
-        ensure that a ``full_sync`` happens often enough.
+        - Jesli ktorys przeslany element ma starsza wersje niz zapisana, zapis jest pomijany
+          (scalanie wersji robi klient; po scaleniu wysle nowy zapis).
+        - Zapisane elementy, ktorych klient nie przeslal, zostaja: klient ich jeszcze nie zna
+          (dodal je inny uczestnik albo agent), a Excalidraw nie usuwa elementow inaczej niz
+          flaga ``isDeleted``.
+        - Dawno zmazane elementy sa wyrzucane (``DELETED_ELEMENTS_TTL_MSEC``).
 
-        Deleted elements will not be saved.
+        Odczyt, scalenie i zapis odbywaja sie w jednej transakcji z blokada wiersza pokoju,
+        zeby rownolegle zmiany (np. agenta) nie ginely.
         """
-        old_room, created = await get_or_create_room(room_name=room_name)
-        old_versions = {e['id']: e['version'] for e in old_room.elements}
-
-        differences_detected = False
-
-        if not created:
-            for e in elements:
-                old_version = old_versions.get(e['id'], -1)
-                if old_version > e['version']:
-                    # stop when an old version is newer. the reconciliation algo for merging the
-                    # elements is executed on the client side. clients should send a new save_room
-                    # event after merging the state, updating all elements to their newset versions.
-                    # deleted items have to be stored so the reconciliation algo can detect them
-                    # and delete them on the client side. if the server would delete them here,
-                    # the client would not know that the element was deleted and would not be able
-                    # to delete it on the client side.
-                    return
-                differences_detected = differences_detected or old_version < e['version']
-        else:
-            differences_detected = True
-
-        if differences_detected:
-            known_file_ids = set(e['fileId'] for e in elements if 'fileId' in e)
-
-            elements_to_store, _ = dump_content(elements, force_compression=True)
-            room_tuple, _ = await gather(
-                upsert_room(room_name=room_name, defaults={'_elements': elements_to_store}),
-                self.maybe_request_missing_files(room_name, known_file_ids))
-            room, _ = room_tuple
-            logger.debug("room %s saved", room.room_name)
+        known_file_ids = await save_room_elements(room_name, elements)
+        if known_file_ids is not None:
+            await self.maybe_request_missing_files(room_name, known_file_ids)
+            logger.debug("room %s saved", room_name)
     # endregion user actions
 
     # region channel layer handling
@@ -307,7 +335,13 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
     # endregion channel layer handling
 
 
-get_log_record = database_sync_to_async(m.ExcalidrawLogRecord.objects.get)
+REPLAY_BATCH_SIZE = 100
+
+
+@database_sync_to_async
+def get_log_records(ids):
+    """Pobiera wiele wpisow logu jednym zapytaniem (slownik id -> wpis)."""
+    return m.ExcalidrawLogRecord.objects.in_bulk(ids)
 
 @database_sync_to_async
 def get_log_record_info_for_room(room_name):
@@ -337,7 +371,7 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
         self.user: m.CustomUser = self.scope.get('user')
         if not await user_is_staff(self.user):
             logger.debug("User %s is not staff", self.user)
-            return await self.disconnect(3000)
+            return await self.close()
 
         logger.debug("User %s is staff", self.user)
         url_route: dict = self.scope.get('url_route', {})
@@ -348,7 +382,7 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
             self.room_name = uuid.UUID(room_name_value)
         except (ValueError, TypeError):
             logger.error("Invalid room_name UUID: %s", room_name_value)
-            return await self.disconnect(3000)
+            return await self.close()
 
         # Inicjalizacja pseudonimów użytkowników
         faker = Faker()
@@ -391,6 +425,8 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
         Inicjalizuje replay, obliczając całkowity czas trwania na podstawie logów.
         """
         self.log_record_info = await get_log_record_info_for_room(room_name=self.room_name)
+        # Wpisy logu pobieramy partiami zamiast jednym zapytaniem na kazde zdarzenie.
+        self.log_record_cache = {}
 
         prev_record_time = self.log_record_info[0][1]
         delta = timedelta(0)
@@ -426,7 +462,9 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
 
     async def send_next_event(self):
         log_id, _ = self.log_record_info.pop(0)
-        record: m.ExcalidrawLogRecord = await get_log_record(pk=log_id)
+        record = await self.get_cached_log_record(log_id)
+        if record is None:
+            return
         if record.event_type in ['full_sync', 'elements_changed']:
             await self.send_json({
                 'eventtype': record.event_type,
@@ -441,6 +479,17 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
                     'userRoomId': record.user_pseudonym,
                 }]
             })
+
+    async def get_cached_log_record(self, log_id) -> Optional[m.ExcalidrawLogRecord]:
+        cache = getattr(self, 'log_record_cache', None)
+        if cache is None:
+            cache = self.log_record_cache = {}
+        if log_id not in cache:
+            # log_id zostal juz zdjety z kolejki, wiec dokladamy go do partii recznie.
+            batch = [log_id] + [i for i, _ in self.log_record_info[:REPLAY_BATCH_SIZE - 1]]
+            cache.clear()
+            cache.update(await get_log_records(batch))
+        return cache.pop(log_id, None)
 
     async def send_then_wait(self):
         if self.log_record_info:

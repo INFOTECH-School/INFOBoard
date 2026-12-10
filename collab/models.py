@@ -1,12 +1,14 @@
+import base64
+import binascii
 import mimetypes
 import random
+import re
 import string
 import uuid
 from functools import cached_property
 from hashlib import sha256
 from sqlite3 import IntegrityError
 from typing import Optional, TypeVar
-from urllib.request import urlopen
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, Group
@@ -21,6 +23,13 @@ from draw.utils import (JSONType, bytes_to_data_uri, compression_ratio, dump_con
                         pick, uncompressed_json_size, user_id_for_room, validate_room_name)
 
 from .types import ALLOWED_IMAGE_MIME_TYPES, ExcalidrawBinaryFile
+
+
+def default_user_room_name() -> str:
+    # Funkcja, a nie wynik make_room_name(50): domyslna nazwa ma byc losowana
+    # dla kazdej nowej tablicy, a nie raz przy imporcie modulu.
+    return make_room_name(50)
+
 
 TPseudonym = TypeVar('TPseudonym', bound='Pseudonym')
 TRoom = TypeVar('TRoom', bound='ExcalidrawRoom')
@@ -117,7 +126,7 @@ class ExcalidrawRoom(models.Model):
     archived_at = models.DateTimeField(_("data archiwizacji"), null=True, blank=True, default=None)
     tracking_enabled = models.BooleanField(_("track users' actions"), default=settings.ENABLE_TRACKING_BY_DEFAULT)
     _elements = models.BinaryField(blank=True, default=EMPTY_JSON_LIST_ZLIB_COMPRESSED)
-    user_room_name = models.CharField(max_length=50, editable=True, null=False, blank=False, default=make_room_name(50))
+    user_room_name = models.CharField(max_length=50, editable=True, null=False, blank=False, default=default_user_room_name)
     users_that_can_draw = models.ManyToManyField(CustomUser, related_name='drawing_users_in_table', blank=True)
 
     @property
@@ -126,7 +135,8 @@ class ExcalidrawRoom(models.Model):
 
     @elements.setter
     def elements(self, val: JSONType = None):
-        self._elements = dump_content(val, force_compression=True)
+        # dump_content zwraca krotke (bajty, czy_skompresowane)
+        self._elements, _ = dump_content(val, force_compression=True)
 
     @cached_property
     def compressed_size(self):
@@ -256,14 +266,14 @@ class ExcalidrawFile(models.Model):
 
     @classmethod
     def from_excalidraw_file_schema(cls, room_name: str, file_data: ExcalidrawBinaryFile):
-        mime_from_data_uri, _ = mimetypes.guess_type(file_data.dataURL)
+        # dane od klienta traktujemy jako niezaufane: przyjmujemy tylko "data:" URL z base64.
+        # wczesniej uzywany urlopen() pobieral tez adresy http:// i file:// (SSRF).
+        mime_from_data_uri, content_bytes = parse_base64_data_url(file_data.dataURL)
         if mime_from_data_uri not in ALLOWED_IMAGE_MIME_TYPES:
             raise ValidationError({
                 "content": _("The content MIME type of %s is not allowed") % (mime_from_data_uri,)
             })
-        file_data.mimeType = mime_from_data_uri # consider data from the client as being unsafe
-        with urlopen(file_data.dataURL) as response:
-            content_bytes = response.read()
+        file_data.mimeType = mime_from_data_uri
         file_hash = sha256(content_bytes)
         file_name = file_hash.hexdigest() + (mimetypes.guess_extension(mime_from_data_uri) or "")
 
@@ -283,6 +293,25 @@ class ExcalidrawFile(models.Model):
 
     def __repr__(self) -> str:
         return f"<ExcalidrawFile {self.element_file_id} for room {self.belongs_to_id}>"
+
+
+_DATA_URL_RE = re.compile(r'^data:(?P<mime>[\w.+-]+/[\w.+-]+)(?:;[\w.+-]+=[\w.+-]+)*;base64,(?P<data>.*)$', re.S)
+
+
+def parse_base64_data_url(data_url: str):
+    """
+    Zwraca ``(mime_type, bajty)`` z URL-a ``data:<mime>;base64,<dane>``.
+
+    :raises ValidationError: gdy to nie jest poprawny data URL w base64
+    """
+    match = _DATA_URL_RE.match(data_url or '')
+    if not match:
+        raise ValidationError({"content": _("Only base64 data URLs are accepted.")})
+    try:
+        content = base64.b64decode(match.group('data'), validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise ValidationError({"content": _("Invalid base64 content.")}) from e
+    return match.group('mime').lower(), content
 
 
 def generate_join_code(length=8):

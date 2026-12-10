@@ -1,58 +1,63 @@
-{% load static %}
+{% load static ui %}
 <!DOCTYPE html>
-<html data-bs-theme="light" lang="{{ request.LANGUAGE_CODE }}">
+<html lang="pl" data-theme="{{ UI_THEME|default:'light' }}" data-accent="{{ UI_ACCENT|default:'blue' }}">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no">
-    <title>Login - INFOBoard</title>
-    <link rel="stylesheet" href="{% static 'assets/bootstrap/css/bootstrap.min.css' %}">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Nunito:200,200i,300,300i,400,400i,600,600i,700,700i,800,800i,900,900i&amp;display=swap">
-    <link rel="stylesheet" href="{% static 'assets/fonts/fontawesome-all.min.css' %}">
-    <link rel="icon" href="{% static 'fav.png' %}">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logowanie · INFOBoard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="{% asset 'infoboard/tokens.css' %}">
+  <link rel="stylesheet" href="{% asset 'infoboard/components.css' %}">
+  <link rel="icon" href="{% static 'fav.png' %}">
 </head>
+<body>
+  <main class="ib-auth">
+    <section class="ui-card ib-auth__card" aria-labelledby="loginTitle">
+      <div class="ib-auth__head">
+        <span class="ui-wordmark">INFO<b>Board</b></span>
+        <h1 class="ib-auth__title" id="loginTitle">Zaloguj się</h1>
+        <p class="ib-auth__sub">Tablice do wspólnej pracy na lekcjach.</p>
+      </div>
 
-<body class="bg-gradient-primary" style="height: 100vh;display: flex;justify-content: center;align-items: center;">
-  {% if messages %}
-    {% for message in messages %}
-    <div class="alert alert-{{ message.tags }}" role="alert" style="position: fixed;bottom: 10px;left: 10px;z-index: 1000">
-      {{ message }}
-    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-    {% endfor %}
-  {% endif %}
-    <div class="container">
-        <div class="row justify-content-center">
-            <div class="col-md-9 col-lg-12 col-xl-10">
-                <div class="card shadow-lg o-hidden border-0 my-5">
-                    <div class="card-body p-0">
-                        <div class="row">
-                            <div class="col-lg-6 d-none d-lg-flex">
-                                <div class="flex-grow-1 bg-login-image" style="background: url({% static 'TABLICA.png' %}) center / contain repeat-x;"></div>
-                            </div>
-                            <div class="col-lg-6">
-                                <div class="p-5">
-                                    <div class="text-center">
-                                        <h4 class="text-dark mb-4">Zaloguj sie do INFOBoard!</h4>
-                                    </div>
-                                    <form class="user" method="post" action="{% url 'custom_login' %}?next={{ request.GET.next|default:'' }}">
-                                      {% csrf_token %}
-                                        <div class="mb-3"><input class="form-control form-control-user" type="text" id="username" aria-describedby="emailHelp" placeholder="Nazwa użytkownika" name="username"></div>
-                                        <div class="mb-3"><input class="form-control form-control-user" type="password" id="password" placeholder="Hasło" name="password"></div>
-                                        <div class="mb-3">
-                                            <div class="custom-checkbox small"></div>
-                                        </div><button class="btn btn-primary d-block btn-user w-100" type="submit">Zaloguj się!</button>
-                                        <hr><a class="btn btn-primary d-block btn-google btn-user w-100 mb-2" role="button" href="{% url 'social:begin' 'google-oauth2' %}?next={{ request.path }}"><i class="fab fa-google"></i>&nbsp; Zaloguj się z Google</a>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <script src="{% static 'assets/bootstrap/js/bootstrap.min.js' %}"></script>
-    <script src="{% static 'assets/js/theme.js' %}"></script>
+      {% if messages %}
+        {% for message in messages %}
+          {% message_variant message.tags as variant %}
+          <div class="ui-alert ui-alert--{{ variant }}" role="alert">
+            <span class="ui-glyph ui-glyph--{{ variant }}">{% if variant == 'success' %}{% icon "check" %}{% else %}{% icon "alert" %}{% endif %}</span>
+            <div class="ui-alert__body"><p class="ui-alert__text">{{ message }}</p></div>
+          </div>
+        {% endfor %}
+      {% endif %}
+
+      <form method="post" action="{% url 'custom_login' %}?next={{ request.GET.next|default:''|urlencode }}">
+        {% csrf_token %}
+        <label class="ui-field">
+          <span class="ui-field__label">Nazwa użytkownika</span>
+          <input class="ui-input" type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__label">Hasło</span>
+          <input class="ui-input" type="password" id="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button class="ui-btn ui-btn--primary ui-btn--lg ui-btn--block" type="submit" style="margin-top: var(--sp-6)">Zaloguj się</button>
+      </form>
+
+      <div class="ib-divider">lub</div>
+
+      <a class="ui-btn ui-btn--secondary ui-btn--lg ui-btn--block" href="{% url 'social:begin' 'google-oauth2' %}?next={{ request.GET.next|default:''|urlencode }}">
+        <svg class="ui-icon" viewBox="0 0 48 48" width="18" height="18" aria-hidden="true" focusable="false">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        Zaloguj się przez Google
+      </a>
+
+      <p class="ib-auth__foot">© INFOBoard {{ YEAR }}</p>
+    </section>
+  </main>
 </body>
-
 </html>

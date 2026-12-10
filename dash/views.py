@@ -1,16 +1,20 @@
+import uuid
 from datetime import datetime
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Count
 from django.http import JsonResponse
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 
+from agents.models import AgentToken, TokenLimitExceeded
 from collab.models import ExcalidrawRoom, BoardGroups, CustomUser
 from collab.utils import get_or_create_room
 from draw.utils import validate_room_name
@@ -19,11 +23,13 @@ from draw.utils.auth import require_group_owner, is_creator_or_in_staff, owner_r
 
 def login(request):
     if request.user.is_authenticated:
-        return redirect(reverse('my'))
+        return redirect(home_url_for(request.user))
     # Pobierz parametr 'next' z GET; jeśli jest pusty, użyj domyślnego URL-a.
     next_url = request.GET.get('next')
-    if not next_url:
-        next_url = reverse('my')
+    # 'next' tylko w obrebie tej strony (bez przekierowan na obce domeny)
+    if not next_url or not url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        next_url = None
 
     if request.method == 'POST':
         username = request.POST.get('username')
@@ -32,41 +38,69 @@ def login(request):
         if user is not None:
             auth_login(request, user)
             messages.success(request, 'Pomyślnie zalogowano!')
-            return redirect(next_url)
+            return redirect(next_url or home_url_for(user))
         else:
             messages.add_message(request, 35, 'Nieprawidłowa nazwa lub hasło', 'danger')
 
-    return render(request, 'login.html', {'next': next_url})
+    return render(request, 'login.html', {'next': next_url or ''})
+
+
+def home_url_for(user):
+    """Strona startowa po zalogowaniu: grupy (nauczyciel - swoje, uczen - wspolne)."""
+    if user.is_authenticated and (user.is_creator or user.is_staff or user.is_superuser):
+        return reverse('my_board_groups')
+    return reverse('shared_board_groups')
+
 
 def redirect_to_my(request):
-    return redirect('my')
+    if not request.user.is_authenticated:
+        return redirect('custom_login')
+    return redirect(home_url_for(request.user))
 
 @method_decorator(is_creator_or_in_staff, name='dispatch')
 class MyBoardView(View):
     template_name = 'my_whiteboards.html'
 
     def get(self, request):
-        tables = ExcalidrawRoom.objects.filter(
-            room_created_by=request.user, archived_at__isnull=True).all().order_by('-last_update')
-        # Annotate each board with the comma-separated list of group IDs that contain the board.
-        for board in tables:
-            board.group_ids = ",".join(str(group.group_id) for group in board.boards.all())
-        groups = BoardGroups.objects.filter(owner=request.user).all()
-        users = [] #definitly should be done better, but for our use it's enough :)
-        users_w_permissions = []
+        tables = ExcalidrawRoom.objects.filter(room_created_by=request.user, archived_at__isnull=True)
 
+        # opcjonalny filtr ?group=<uuid> - tylko tablice z jednej z wlasnych grup
+        selected_group = None
+        group_param = request.GET.get('group')
+        if group_param:
+            try:
+                group_id = uuid.UUID(group_param)
+            except ValueError:
+                group_id = None
+            selected_group = BoardGroups.objects.filter(
+                group_id=group_id, owner=request.user, archived_at__isnull=True).first() if group_id else None
+            if selected_group is None:
+                messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+                return redirect('my_board_groups')
+            tables = tables.filter(boards=selected_group)
+
+        tables = list(tables.distinct().prefetch_related('boards', 'users_that_can_draw').order_by('-last_update'))
+        groups = BoardGroups.objects.filter(owner=request.user).prefetch_related('users')
+
+        # osoby, ktorym mozna dac uprawnienie do rysowania: uczniowie z grup nauczyciela
+        # oraz osoby, ktore juz maja uprawnienie na ktorejs tablicy
+        candidates = {}
         for group in groups:
-            users+=group.users.all()
+            for user in group.users.all():
+                candidates[user.pk] = user
+        for board in tables:
+            # ID grup i osob rysujacych dla danej tablicy - okna dialogowe zaznaczaja je per tablica
+            board.group_ids = ",".join(str(group.group_id) for group in board.boards.all())
+            drawers = list(board.users_that_can_draw.all())
+            board.drawer_ids = ",".join(str(user.pk) for user in drawers)
+            for user in drawers:
+                candidates[user.pk] = user
+        draw_candidates = sorted(
+            candidates.values(), key=lambda u: ((u.get_full_name() or u.username).lower(), u.username))
 
-        for table in tables:
-            users_w_permissions+=table.users_that_can_draw.all()
-
-        #This can be done better  ¯\_(ツ)_/¯
-        users = list(set(users))
-        users_w_permissions = list(set(users_w_permissions))
-        users_without_permission = [x for x in users if x not in users_w_permissions]
-        #trzeba zrobić coś żeby html wiedział kto już jest zaznaczony :))))
-        return render(request, self.template_name, {'tables': tables, 'groups': groups, 'users': list(set(users_without_permission)), 'users_that_can_draw': list(set(users_w_permissions))})
+        return render(request, self.template_name, {
+            'tables': tables, 'groups': groups, 'draw_candidates': draw_candidates,
+            'selected_group': selected_group})
 
     def post(self, request):
         if request.POST.get('_method') == 'DELETE':
@@ -84,50 +118,73 @@ class MyBoardView(View):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         # Create the board; get_or_create returns a tuple (instance, created)
-        __, created = ExcalidrawRoom.objects.get_or_create(
+        room, created = ExcalidrawRoom.objects.get_or_create(
             user_room_name=room_name,
             room_created_by=request.user
         )
         if not created:
             messages.error(request, _("Nazwa tablicy została już użyta!"))
+            return redirect(self.back(request))
+
+        # tablica tworzona w widoku grupy trafia od razu do tej grupy
+        group = self.current_group(request)
+        if group is not None:
+            group.boards.add(room)
+            messages.success(request, _('Utworzono tablicę w grupie %(group)s.') % {
+                'group': f'{group.class_name} {group.class_year}'})
         else:
             messages.success(request, _('Pomyślnie utworzono tablicę!'))
-        return redirect('my')
+        return redirect(self.back(request))
+
+    @staticmethod
+    def current_group(request):
+        """Wlasna, niezarchiwizowana grupa z pola ``in_group`` formularza (widok tablic grupy)."""
+        try:
+            group_id = uuid.UUID(request.POST.get('in_group') or '')
+        except ValueError:
+            return None
+        return BoardGroups.objects.filter(
+            group_id=group_id, owner=request.user, archived_at__isnull=True).first()
+
+    def back(self, request):
+        """Powrot do listy tablic - do widoku grupy, jesli akcja byla wykonana w nim."""
+        group = self.current_group(request)
+        return f"{reverse('my')}?group={group.group_id}" if group else reverse('my')
 
     def delete(self, request):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.delete()
         messages.success(request, _("Pomyślnie usunięto tablicę!"))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def archive(self, request):
         room_name = request.POST.get('room_name')
         if not room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.archive()
         messages.success(request, _("Tablica została zarchiwizowana."))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def put(self, request):
         room_name = request.POST.get('room_name')
@@ -135,53 +192,73 @@ class MyBoardView(View):
 
         if not room_name or not new_room_name:
             messages.error(request, _("Nie podano nazwy tablicy."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         try:
             room = ExcalidrawRoom.objects.get(room_name=room_name, room_created_by=request.user)
         except ExcalidrawRoom.DoesNotExist:
             messages.error(request, _("Nie znaleziono tablicy o podanej nazwie."))
-            return redirect('my')
+            return redirect(self.back(request))
 
         room.user_room_name = new_room_name
         room.save()
         messages.success(request, _("Pomyślnie zmieniono nazwę tablicy!"))
-        return redirect('my')
+        return redirect(self.back(request))
 
     def patch(self, request):
         try:
             checked_users = CustomUser.objects.filter(pk__in=request.POST.getlist('users'))
             board_id = request.POST.get('board_id')
-            board = get_object_or_404(ExcalidrawRoom, room_name=board_id)
+            # tylko wlasciciel tablicy moze zmieniac uprawnienia do rysowania
+            board = get_object_or_404(ExcalidrawRoom, room_name=board_id, room_created_by=request.user)
             board.users_that_can_draw.set(checked_users)
             board.save()
             messages.success(request, _("Pomyślnie przypisano uprawnienia do pisania!"))
-            return redirect('my')
+            return redirect(self.back(request))
         except Exception as e:
             messages.warning(request, _(f"Wystąpił błąd przy przypisywaniu uprawnień. Błąd: {e}"))
-            return redirect('my')
+            return redirect(self.back(request))
 @login_required
 def shared_board(request):
     accessible_boards = ExcalidrawRoom.objects.filter(
         Q(boards__users=request.user), archived_at__isnull=True
-    ).distinct().prefetch_related('boards').order_by('last_update')
-    '''
-    formatted_borads = [
-        {
-            'table': board,
-            'can_user_draw': BoardGroups.objects.filter(boards=board, users=request.user, users_that_can_draw=request.user).exists()
-        }
-        for board in accessible_boards
-    ]
-    '''
+    )
+
+    # Opcjonalny filtr ?group=<uuid> - pokazuje tylko tablice z wybranej grupy
+    selected_group = None
+    group_param = request.GET.get('group')
+    if group_param:
+        try:
+            group_id = uuid.UUID(group_param)
+        except ValueError:
+            messages.add_message(request, 35, _("Nieprawidłowy identyfikator grupy."), 'danger')
+            return redirect('shared_board_groups')
+
+        selected_group = BoardGroups.objects.filter(
+            group_id=group_id, users=request.user, archived_at__isnull=True).first()
+        if selected_group is None:
+            messages.add_message(request, 35, _("Nie znaleziono grupy o podanym ID."), 'danger')
+            return redirect('shared_board_groups')
+
+        accessible_boards = accessible_boards.filter(boards=selected_group)
+
+    accessible_boards = accessible_boards.distinct().select_related(
+        'room_created_by').prefetch_related('boards').order_by('last_update')
+
+    # jedno zapytanie zamiast sprawdzania uprawnień osobno dla każdej tablicy
+    drawable_ids = set(
+        request.user.drawing_users_in_table.values_list('room_name', flat=True))
     formatted_borads = [
         {
             'board': board,
-            'can_user_draw': request.user in board.users_that_can_draw.all()
+            'can_user_draw': board.room_name in drawable_ids
         }
         for board in accessible_boards
     ]
-    return render(request, 'shered_whiteboards.html', {'tables': formatted_borads})
+    return render(request, 'shered_whiteboards.html', {
+        'tables': formatted_borads,
+        'selected_group': selected_group,
+    })
 
 
 @method_decorator(is_creator_or_in_staff, name='dispatch')
@@ -324,7 +401,7 @@ class MyBoardGroup(View):
         new_category = request.POST.get('category')
 
         if not group_id or not new_class_name or not new_class_year or not new_category:
-            messages.error(request, 35, _("Nie podano wszystkich danych."), 'danger')
+            messages.error(request, _("Nie podano wszystkich danych."), 'danger')
             return redirect('my_board_groups')
 
         try:
@@ -392,7 +469,9 @@ class SharedBoardGroup(View):
     template_name = 'shared_boards_group.html'
 
     def get(self, request):
-        groups = BoardGroups.objects.filter(users=request.user).annotate(board_count=Count('boards')).all()
+        groups = (BoardGroups.objects
+                  .filter(users=request.user, archived_at__isnull=True)
+                  .annotate(board_count=Count('boards')))
         return render(request, self.template_name, {'groups': groups})
 
     def post(self, request):
@@ -404,10 +483,11 @@ class SharedBoardGroup(View):
         # Process join group form submission
         join_code = request.POST.get('join_code')
         if not join_code:
-            messages.error(request, 35, _("Nie podano kodu dołączeniowego."), 'danger')
+            messages.error(request, _("Nie podano kodu dołączeniowego."), 'danger')
             return redirect('shared_board_groups')
 
-        group = BoardGroups.objects.filter(code=join_code).first()
+        # Do zarchiwizowanej grupy nie da sie dolaczyc, traktujemy ja jak nieistniejaca.
+        group = BoardGroups.objects.filter(code=join_code, archived_at__isnull=True).first()
         if not group:
             messages.add_message(request, 35, _("Nie znaleziono grupy o podanym kodzie."), 'danger')
             return redirect('shared_board_groups')
@@ -525,3 +605,66 @@ def manage_group_users(request):
     else:
         messages.error(request, _("Nieprawidłowa metoda żądania."))
         return redirect('my_board_groups')
+
+
+@method_decorator(login_required, name='dispatch')
+class SettingsView(View):
+    """
+    Ustawienia konta: wyglad (motyw, kolor przewodni - zapisywane w ciasteczkach przez JS)
+    oraz integracje z AI (osobiste tokeny API dla serwera MCP).
+    """
+    template_name = 'settings.html'
+
+    def get(self, request):
+        return render(request, self.template_name, {
+            'tokens': AgentToken.objects.filter(user=request.user),
+            'max_tokens': AgentToken.MAX_ACTIVE_PER_USER,
+            'open_token': request.GET.get('token', ''),
+        })
+
+    def post(self, request):
+        action = request.POST.get('_method', 'CREATE')
+        if action in ('RENAME', 'REVOKE'):
+            token = AgentToken.objects.filter(pk=request.POST.get('token_id'), user=request.user).first()
+            if token is None:
+                messages.add_message(request, 35, _("Nie znaleziono tokenu."), 'danger')
+            elif action == 'REVOKE':
+                token.revoke()
+                messages.success(request, _("Token został unieważniony i usunięty."))
+            elif (request.POST.get('name') or '').strip():
+                token.rename(request.POST['name'])
+                messages.success(request, _("Zmieniono nazwę tokenu."))
+            return redirect(reverse('settings') + '#integracje')
+
+        name = (request.POST.get('name') or '').strip()
+        if not name:
+            messages.add_message(request, 35, _("Podaj nazwę tokenu."), 'danger')
+            return redirect(reverse('settings') + '#integracje')
+        try:
+            token, _raw = AgentToken.issue(request.user, name)
+        except TokenLimitExceeded:
+            messages.add_message(request, 35, _("Masz już maksymalną liczbę tokenów. Unieważnij nieużywany token."), 'danger')
+            return redirect(reverse('settings') + '#integracje')
+        # po utworzeniu od razu otwieramy okno tokenu (wartosc pobiera JS z endpointu reveal)
+        return redirect(f"{reverse('settings')}?token={token.pk}#integracje")
+
+
+@login_required
+def reveal_token(request, token_id):
+    """Pelna wartosc tokenu i gotowe konfiguracje - tylko dla wlasciciela."""
+    token = get_object_or_404(AgentToken, pk=token_id, user=request.user)
+    raw = token.reveal()
+    mcp_url = settings.MCP_PUBLIC_URL or request.build_absolute_uri('/mcp')
+    response = JsonResponse({
+        'id': token.pk,
+        'name': token.name,
+        'prefix': token.display_prefix,
+        'token': raw,
+        'mcp_url': mcp_url,
+    })
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+def integrations_redirect(request):
+    return redirect(reverse('settings') + '#integracje')

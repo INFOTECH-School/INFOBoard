@@ -1,67 +1,109 @@
-import { AppState, BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types/types"
+import { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types/types"
 import { ImportedDataState } from "@excalidraw/excalidraw/types/data/types"
-import { serializeAsJSON } from "@excalidraw/excalidraw"
-import { RefObject, useCallback } from "react"
+import { RefObject, useCallback, useRef } from "react"
 
 import { BroadcastedExcalidrawElement } from "../types"
 import { getJsonScript } from "../utils"
-import { getLocalStorageJson } from "../utils"
-import { reconcileElements } from "../reconciliation"
 import { loadLibrary } from "./library"
 
 /**
- * Get initial data for the room by merging the data from localStorage
- * and the remote data which is supplied by the server via the room html
- * (JSON script with ID `#initial-elements`).
+ * Widok tablicy (przesuniecie i zoom), ktory zapamietujemy miedzy wizytami.
+ */
+type SavedViewport = Pick<AppState, "scrollX" | "scrollY" | "zoom">
+
+const VIEWPORT_KEY_PREFIX = "infoboard:view:"
+
+// Stare wersje zapisywaly caly stan tablicy (elementy + pliki base64) pod kluczem "false"
+// (blad: zamiast nazwy pokoju przekazywano flage IS_READONLY_MODE). Ten wpis potrafil miec
+// wiele MB i nigdy nie byl odczytywany, wiec go sprzatamy.
+const LEGACY_BROKEN_KEY = "false"
+
+function viewportKey(roomName: string) {
+  return VIEWPORT_KEY_PREFIX + roomName
+}
+
+function loadViewport(roomName: string): Partial<SavedViewport> {
+  try {
+    const raw = localStorage.getItem(viewportKey(roomName))
+    if (!raw) return {}
+    const v = JSON.parse(raw)
+    if (
+      typeof v?.scrollX === "number" &&
+      typeof v?.scrollY === "number" &&
+      typeof v?.zoom?.value === "number"
+    ) {
+      return { scrollX: v.scrollX, scrollY: v.scrollY, zoom: { value: v.zoom.value } }
+    }
+  } catch {
+    // uszkodzony wpis - ignorujemy i startujemy od domyslnego widoku
+  }
+  return {}
+}
+
+/**
+ * Get initial data for the room. Elements and files come from the server
+ * (JSON scripts `#initial-elements` and `#files`); the last viewport of
+ * this room is restored from localStorage.
  *
  * @param roomName room name to get initial data for
  * @returns initial data for the room
  */
 export function getInitialData(roomName: string): ImportedDataState {
-  let elementsFromServer: BroadcastedExcalidrawElement[] = getJsonScript("initial-elements", [])
-  let filesFromServer: BinaryFiles = getJsonScript("files", {})
+  try {
+    localStorage.removeItem(LEGACY_BROKEN_KEY)
+  } catch {}
 
-  let localState: ImportedDataState = getLocalStorageJson(roomName)
-  let localElements = localState?.elements ?? []
-  let localAppState = {
-    editingElement: null,
-    resizingElement: null,
-    draggingElement: null,
-    ...localState?.appState,
-  }
-  let localFiles = localState?.files ?? {}
+  const elementsFromServer: BroadcastedExcalidrawElement[] = takeJsonScript("initial-elements", [])
+  const filesFromServer = takeJsonScript("files", {})
 
   return {
-    elements: reconcileElements(localElements, elementsFromServer, localAppState),
-    appState: localAppState,
+    elements: elementsFromServer,
+    appState: loadViewport(roomName) as ImportedDataState["appState"],
     libraryItems: loadLibrary(),
-    files: { ...filesFromServer, ...localFiles },
+    files: filesFromServer,
   }
+}
+
+/**
+ * Reads a JSON script and removes it from the DOM, so the (possibly
+ * multi-megabyte) text does not stay in memory for the whole session.
+ */
+function takeJsonScript(id: string, init: any) {
+  const data = getJsonScript(id, init)
+  document.getElementById(id)?.remove()
+  return data
 }
 
 /**
  * @returns initial data for replay mode
  */
 export function getInitialReplayData(): ImportedDataState {
-  return { files: getJsonScript("files", {}) }
+  return { files: takeJsonScript("files", {}) }
 }
 
 /**
- * A react hook which saves the state of the current room.
+ * A react hook which saves the current viewport (scroll position and zoom)
+ * of the room, so the board opens at the same place next time.
  *
- * @param apiRef a ref tot he excalidraw API
- * @param roomName room name to save a state for
- * @returns hook
+ * @param apiRef a ref to the excalidraw API
+ * @param roomName room name to save the viewport for
+ * @returns callback saving the viewport; optionally takes the current app state
  */
-export function useSaveState(apiRef: RefObject<ExcalidrawImperativeAPI>, roomName: string) {
-  return useCallback(() => {
-    // if an element is deleted and the user closes the tab before it can sync to the
-    // server, the deleted element will be restored on reload, because we do not save
-    // deleted elements. is this a problem? how correct do we have to be here?
-    const elements = apiRef.current?.getSceneElements() ?? []
-    const appState: Partial<AppState> = { ...apiRef.current?.getAppState() }
-    const files = apiRef.current?.getFiles() ?? {}
-    delete appState.collaborators
-    localStorage.setItem(roomName, serializeAsJSON(elements, appState, files, "local"))
-  }, [apiRef])
+export function useSaveViewport(apiRef: RefObject<ExcalidrawImperativeAPI>, roomName: string) {
+  const last = useRef<string>("")
+  return useCallback(
+    (appState?: AppState) => {
+      const s = appState ?? apiRef.current?.getAppState()
+      if (!s) return
+      const value = JSON.stringify({ scrollX: s.scrollX, scrollY: s.scrollY, zoom: { value: s.zoom.value } })
+      if (value === last.current) return
+      last.current = value
+      try {
+        localStorage.setItem(viewportKey(roomName), value)
+      } catch {
+        // brak miejsca / tryb prywatny - zapamietanie widoku nie jest krytyczne
+      }
+    },
+    [apiRef, roomName]
+  )
 }

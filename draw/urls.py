@@ -21,6 +21,8 @@ from django.urls import include, path
 from django.utils.translation import gettext_lazy as _
 from django.views import generic
 
+from agents.api import agent_api
+
 from .api import api
 from .utils.auth import user_is_staff_view
 
@@ -36,6 +38,7 @@ urlpatterns = [
     path('is-staff/', user_is_staff_view, name='is-staff'),
     path('favicon.ico', generic.RedirectView.as_view(url=static_file('favicon.ico'))),
     path('', include('collab.urls')),
+    path('api/agent/', agent_api.urls),
     path('api/', api.urls),
     path('auth/', include('social_django.urls', namespace='social')),
 ]
