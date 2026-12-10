@@ -335,7 +335,13 @@ class CollaborationConsumer(LoggingAsyncJsonWebsocketConsumer):
     # endregion channel layer handling
 
 
-get_log_record = database_sync_to_async(m.ExcalidrawLogRecord.objects.get)
+REPLAY_BATCH_SIZE = 100
+
+
+@database_sync_to_async
+def get_log_records(ids):
+    """Pobiera wiele wpisow logu jednym zapytaniem (slownik id -> wpis)."""
+    return m.ExcalidrawLogRecord.objects.in_bulk(ids)
 
 @database_sync_to_async
 def get_log_record_info_for_room(room_name):
@@ -419,6 +425,8 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
         Inicjalizuje replay, obliczając całkowity czas trwania na podstawie logów.
         """
         self.log_record_info = await get_log_record_info_for_room(room_name=self.room_name)
+        # Wpisy logu pobieramy partiami zamiast jednym zapytaniem na kazde zdarzenie.
+        self.log_record_cache = {}
 
         prev_record_time = self.log_record_info[0][1]
         delta = timedelta(0)
@@ -454,7 +462,9 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
 
     async def send_next_event(self):
         log_id, _ = self.log_record_info.pop(0)
-        record: m.ExcalidrawLogRecord = await get_log_record(pk=log_id)
+        record = await self.get_cached_log_record(log_id)
+        if record is None:
+            return
         if record.event_type in ['full_sync', 'elements_changed']:
             await self.send_json({
                 'eventtype': record.event_type,
@@ -469,6 +479,17 @@ class ReplayConsumer(AsyncJsonWebsocketConsumer):
                     'userRoomId': record.user_pseudonym,
                 }]
             })
+
+    async def get_cached_log_record(self, log_id) -> Optional[m.ExcalidrawLogRecord]:
+        cache = getattr(self, 'log_record_cache', None)
+        if cache is None:
+            cache = self.log_record_cache = {}
+        if log_id not in cache:
+            # log_id zostal juz zdjety z kolejki, wiec dokladamy go do partii recznie.
+            batch = [log_id] + [i for i, _ in self.log_record_info[:REPLAY_BATCH_SIZE - 1]]
+            cache.clear()
+            cache.update(await get_log_records(batch))
+        return cache.pop(log_id, None)
 
     async def send_then_wait(self):
         if self.log_record_info:

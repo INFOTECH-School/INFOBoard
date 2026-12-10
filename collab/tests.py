@@ -280,3 +280,61 @@ class SaveRoomMergeTests(TransactionTestCase):
         stored = await self.save(owner, room, [el('a', version=2)])
         self.assertEqual([e['id'] for e in stored], ['a'])
 # endregion
+
+
+# region poprawki: domyslna nazwa tablicy, replay
+from unittest import mock  # noqa: E402
+
+from collab import consumers  # noqa: E402
+
+
+class DefaultRoomNameTests(TestCase):
+    def test_each_new_room_gets_its_own_default_name(self):
+        a = ExcalidrawRoom.objects.create()
+        b = ExcalidrawRoom.objects.create()
+        self.assertEqual(len(a.user_room_name), 50)
+        self.assertNotEqual(a.user_room_name, b.user_room_name)
+
+
+class ReplayBatchingTests(TransactionTestCase):
+    def make_records(self, room_name, count):
+        for i in range(count):
+            r = ExcalidrawLogRecord(room_name=room_name, event_type='elements_changed')
+            r.content = [el(f'e{i}')]
+            r.save()
+
+    async def test_records_are_loaded_in_batches(self):
+        import uuid as _uuid
+        room_name = _uuid.uuid4()
+        await sync_to_async(self.make_records)(room_name, 5)
+
+        consumer = consumers.ReplayConsumer()
+        consumer.room_name = room_name
+        consumer.send_json = mock.AsyncMock()
+        consumer.log_record_info = await consumers.get_log_record_info_for_room(room_name)
+
+        real = consumers.get_log_records
+        with mock.patch.object(consumers, 'REPLAY_BATCH_SIZE', 2), \
+                mock.patch.object(consumers, 'get_log_records', wraps=real) as fetch:
+            for _ in range(5):
+                await consumer.send_next_event()
+
+        # 5 wpisow, partie po 2 -> 3 zapytania zamiast 5
+        self.assertEqual(fetch.call_count, 3)
+        sent = [c.args[0]['elements'][0]['id'] for c in consumer.send_json.call_args_list]
+        self.assertEqual(sent, ['e0', 'e1', 'e2', 'e3', 'e4'])
+
+    async def test_missing_record_is_skipped(self):
+        import uuid as _uuid
+        room_name = _uuid.uuid4()
+        await sync_to_async(self.make_records)(room_name, 2)
+        consumer = consumers.ReplayConsumer()
+        consumer.send_json = mock.AsyncMock()
+        consumer.log_record_info = await consumers.get_log_record_info_for_room(room_name)
+        first_id = consumer.log_record_info[0][0]
+        await sync_to_async(ExcalidrawLogRecord.objects.filter(pk=first_id).delete)()
+
+        await consumer.send_next_event()
+        await consumer.send_next_event()
+        self.assertEqual(consumer.send_json.call_count, 1)
+# endregion
