@@ -24,6 +24,13 @@ from draw.utils import (JSONType, bytes_to_data_uri, compression_ratio, dump_con
 
 from .types import ALLOWED_IMAGE_MIME_TYPES, ExcalidrawBinaryFile
 
+
+def default_user_room_name() -> str:
+    # Funkcja, a nie wynik make_room_name(50): domyslna nazwa ma byc losowana
+    # dla kazdej nowej tablicy, a nie raz przy imporcie modulu.
+    return make_room_name(50)
+
+
 TPseudonym = TypeVar('TPseudonym', bound='Pseudonym')
 TRoom = TypeVar('TRoom', bound='ExcalidrawRoom')
 
@@ -119,7 +126,7 @@ class ExcalidrawRoom(models.Model):
     archived_at = models.DateTimeField(_("data archiwizacji"), null=True, blank=True, default=None)
     tracking_enabled = models.BooleanField(_("track users' actions"), default=settings.ENABLE_TRACKING_BY_DEFAULT)
     _elements = models.BinaryField(blank=True, default=EMPTY_JSON_LIST_ZLIB_COMPRESSED)
-    user_room_name = models.CharField(max_length=50, editable=True, null=False, blank=False, default=make_room_name(50))
+    user_room_name = models.CharField(max_length=50, editable=True, null=False, blank=False, default=default_user_room_name)
     users_that_can_draw = models.ManyToManyField(CustomUser, related_name='drawing_users_in_table', blank=True)
 
     @property

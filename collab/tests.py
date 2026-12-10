@@ -280,3 +280,19 @@ class SaveRoomMergeTests(TransactionTestCase):
         stored = await self.save(owner, room, [el('a', version=2)])
         self.assertEqual([e['id'] for e in stored], ['a'])
 # endregion
+
+
+# region poprawki: domyslna nazwa tablicy, replay
+from unittest import mock  # noqa: E402
+
+from collab import consumers  # noqa: E402
+
+
+class DefaultRoomNameTests(TestCase):
+    def test_each_new_room_gets_its_own_default_name(self):
+        a = ExcalidrawRoom.objects.create()
+        b = ExcalidrawRoom.objects.create()
+        self.assertEqual(len(a.user_room_name), 50)
+        self.assertNotEqual(a.user_room_name, b.user_room_name)
+
+# endregion
